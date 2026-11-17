@@ -1,0 +1,407 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+
+namespace TouchpadTablet.Ink;
+
+public readonly record struct InkColor(string Name, Color Color);
+
+/// <summary>
+/// Çizimlerin tutulduğu yer: çizgiler (stroke) listesi, araç ayarları, geri/ileri alma ve
+/// çizimin piksellere dönüştürülmesi. Pencere bilmez, sadece mantık ve çizim yapar.
+///
+/// Performans: serbest çizgiler ve silgi her yeni nokta geldiğinde sadece o küçük parçayı
+/// kalıcı bitmap'e çizer. Ekrana yalnızca değişen dikdörtgen (dirty rect) yansıtılır.
+/// </summary>
+public sealed class DrawingCanvas : IDisposable
+{
+    public static readonly InkColor[] Palette =
+    {
+        new("Siyah", Color.FromArgb(0, 0, 0)),
+        new("Mavi", Color.FromArgb(0, 102, 255)),
+        new("Kırmızı", Color.FromArgb(230, 30, 30)),
+    };
+
+    readonly Bitmap _committed;           // bitmiş (ve süren serbest) çizgilerin hepsi
+    readonly Graphics _cg;                // _committed üzerinde kalıcı Graphics
+    readonly List<Stroke> _strokes = new();
+    readonly Stack<Stroke> _redo = new(); // geri alınmış, ileri alınabilecek çizgiler
+    readonly SolidBrush _clearBrush = new(Color.FromArgb(0, 0, 0, 0));
+
+    Stroke? _current;                     // şu an çizilen çizgi
+    Pen? _currentPen;                     // süren serbest çizgi/silgi için kalem
+    Rectangle _dirty;                     // ekrana yansıtılması gereken bölge
+    Rectangle _transient;                 // geçici öğelerin (düz çizgi önizlemesi, silgi dairesi) bölgesi
+
+    public DrawingCanvas(Size size)
+    {
+        Size = size;
+        _committed = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+        _cg = Graphics.FromImage(_committed);
+        BoardBounds = new Rectangle(Point.Empty, size);
+        InvalidateAll();
+    }
+
+    public Size Size { get; }
+
+    /// <summary>Beyaz tahtanın kaplayacağı bölge (piksel). Varsayılan: tüm ekran.</summary>
+    public Rectangle BoardBounds { get; private set; }
+
+    /// <summary>Beyaz tahtanın kaplayacağı bölgeyi (seçili yazı alanı) ayarlar.</summary>
+    public void SetBoardBounds(Rectangle bounds)
+    {
+        bounds.Intersect(new Rectangle(Point.Empty, Size));
+        if (bounds == BoardBounds) return;
+        BoardBounds = bounds;
+        if (Whiteboard)
+        {
+            InvalidateAll();
+            Changed?.Invoke();
+        }
+    }
+
+    public int ColorIndex { get; private set; }
+    public bool LineMode { get; private set; }
+    public bool EraserMode { get; private set; }
+
+    /// <summary>Açıksa çizimin arkasına opak beyaz zemin konur.</summary>
+    public bool Whiteboard { get; private set; }
+
+    public InkColor CurrentColor => Palette[ColorIndex];
+    /// <summary>Kalem kalınlığı (piksel).</summary>
+    public int Thickness { get; private set; } = 4;
+
+    /// <summary>Silgi boyutu (piksel).</summary>
+    public int EraserWidth { get; private set; } = 24;
+    public int StrokeCount => _strokes.Count;
+    public int RedoCount => _redo.Count;
+
+    /// <summary>Görüntü değişti, yeniden çizilmeli.</summary>
+    public event Action? Changed;
+
+    /// <summary>Renk, kalınlık, mod veya çizgi sayısı değişti.</summary>
+    public event Action? ToolChanged;
+
+    // ---------------- Araçlar ----------------
+
+    public void SelectColor(int index)
+    {
+        ColorIndex = Math.Clamp(index, 0, Palette.Length - 1);
+        EraserMode = false;
+        ToolChanged?.Invoke();
+    }
+
+    public void SetThickness(int px)
+    {
+        px = Math.Clamp(px, 1, 40);
+        if (px == Thickness) return;
+        Thickness = px;
+        ToolChanged?.Invoke();
+    }
+
+    public void SetEraserWidth(int px)
+    {
+        px = Math.Clamp(px, 4, 120);
+        if (px == EraserWidth) return;
+        EraserWidth = px;
+        ToolChanged?.Invoke();
+    }
+
+    public void ToggleLineMode()
+    {
+        LineMode = !LineMode;
+        if (LineMode) EraserMode = false;
+        ToolChanged?.Invoke();
+    }
+
+    public void ToggleEraser()
+    {
+        EraserMode = !EraserMode;
+        ToolChanged?.Invoke();
+    }
+
+    public void ToggleWhiteboard()
+    {
+        Whiteboard = !Whiteboard;
+        InvalidateAll();
+        Changed?.Invoke();
+        ToolChanged?.Invoke();
+    }
+
+    // ---------------- Çizim ----------------
+
+    public void PenDown(PointF p)
+    {
+        var kind = EraserMode ? StrokeKind.Erase : LineMode ? StrokeKind.Line : StrokeKind.Freehand;
+        float width = EraserMode ? EraserWidth : Thickness;
+
+        _current = new Stroke { Kind = kind, Color = CurrentColor.Color, Width = width };
+        _current.Points.Add(p);
+
+        _currentPen?.Dispose();
+        _currentPen = null;
+
+        if (kind != StrokeKind.Line)
+        {
+            _currentPen = CreatePen(kind, _current.Color, width);
+
+            // Sadece dokunma (hareketsiz) bile hemen görünsün
+            SetModes(_cg, kind == StrokeKind.Erase);
+            using var brush = new SolidBrush(kind == StrokeKind.Erase ? Color.FromArgb(0, 0, 0, 0) : _current.Color);
+            float r = width / 2f;
+            _cg.FillEllipse(brush, p.X - r, p.Y - r, width, width);
+            AddDirty(SegBounds(p, p, width));
+        }
+
+        UpdateTransient();
+        Changed?.Invoke();
+    }
+
+    public void PenMove(PointF p)
+    {
+        if (_current is null) return;
+        var pts = _current.Points;
+
+        if (_current.Kind == StrokeKind.Line)
+        {
+            // düz çizgi: sadece başlangıç ve şu anki nokta (önizleme geçicidir)
+            if (pts.Count == 1) pts.Add(p);
+            else pts[1] = p;
+        }
+        else
+        {
+            var last = pts[^1];
+            float dx = p.X - last.X, dy = p.Y - last.Y;
+            if (dx * dx + dy * dy < 0.5f) return; // çok yakın noktaları atla
+            pts.Add(p);
+
+            // Sadece yeni parçayı kalıcı bitmap'e çiz
+            SetModes(_cg, _current.Kind == StrokeKind.Erase);
+            _cg.DrawLine(_currentPen!, last, p);
+            AddDirty(SegBounds(last, p, _current.Width));
+        }
+
+        UpdateTransient();
+        Changed?.Invoke();
+    }
+
+    public void PenUp()
+    {
+        if (_current is null) return;
+
+        if (_current.Kind == StrokeKind.Line)
+        {
+            // Düz çizgi şimdi kalıcı hale gelir
+            DrawStroke(_cg, _current);
+            AddDirty(SegBounds(_current.Points[0], _current.Points[^1], _current.Width));
+        }
+
+        _strokes.Add(_current);
+        _redo.Clear(); // yeni çizgi çizilince ileri alınacak bir şey kalmaz
+        _currentPen?.Dispose();
+        _currentPen = null;
+        _current = null;
+
+        UpdateTransient(); // geçici öğeleri temizle
+        Changed?.Invoke();
+        ToolChanged?.Invoke();
+    }
+
+    /// <summary>Çizim sürüyorsa onu iptal eder, değilse son çizgiyi geri alır.</summary>
+    public void Undo()
+    {
+        if (_current is not null)
+        {
+            bool alreadyOnBitmap = _current.Kind != StrokeKind.Line;
+            _current = null;
+            _currentPen?.Dispose();
+            _currentPen = null;
+            if (alreadyOnBitmap) Rebuild();
+            UpdateTransient();
+        }
+        else if (_strokes.Count > 0)
+        {
+            var last = _strokes[^1];
+            _strokes.RemoveAt(_strokes.Count - 1);
+            _redo.Push(last);
+            Rebuild();
+        }
+        else
+        {
+            return;
+        }
+        Changed?.Invoke();
+        ToolChanged?.Invoke();
+    }
+
+    /// <summary>Geri alınan son çizgiyi geri getirir.</summary>
+    public void Redo()
+    {
+        if (_current is not null || _redo.Count == 0) return;
+
+        var stroke = _redo.Pop();
+        _strokes.Add(stroke);
+        DrawStroke(_cg, stroke);
+        InvalidateAll();
+
+        Changed?.Invoke();
+        ToolChanged?.Invoke();
+    }
+
+    void Rebuild()
+    {
+        _cg.CompositingMode = CompositingMode.SourceCopy;
+        _cg.Clear(Color.Transparent);
+        foreach (var s in _strokes)
+            DrawStroke(_cg, s);
+        InvalidateAll();
+    }
+
+    // ---------------- Ekrana yansıtma ----------------
+
+    public void InvalidateAll() => _dirty = new Rectangle(Point.Empty, Size);
+
+    /// <summary>Değişen bölgeyi verir ve sıfırlar. Değişiklik yoksa boş döner.</summary>
+    public Rectangle TakeDirty()
+    {
+        var d = Rectangle.Intersect(_dirty, new Rectangle(Point.Empty, Size));
+        _dirty = Rectangle.Empty;
+        return d;
+    }
+
+    /// <summary>
+    /// Verilen bölgeyi yüzeye çizer: (beyaz zemin) + kalıcı çizim + geçici öğeler
+    /// (düz çizgi önizlemesi, silgi dairesi). Sadece o bölge yeniden hesaplanır.
+    /// </summary>
+    public void PaintRegion(Graphics g, Rectangle region)
+    {
+        g.SetClip(region);
+
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.FillRectangle(_clearBrush, region); // bölgeyi şeffaf yap
+
+        if (Whiteboard)
+        {
+            var board = Rectangle.Intersect(region, BoardBounds);
+            if (!board.IsEmpty) g.FillRectangle(Brushes.White, board);
+            g.CompositingMode = CompositingMode.SourceOver;
+        }
+
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        g.DrawImage(_committed, region, region.X, region.Y, region.Width, region.Height, GraphicsUnit.Pixel);
+
+        if (_current is { Kind: StrokeKind.Line } line)
+            DrawStroke(g, line);
+        else if (_current is { Kind: StrokeKind.Erase } erasing)
+            DrawEraserCursor(g, erasing);
+
+        g.ResetClip();
+    }
+
+    void AddDirty(Rectangle r)
+    {
+        if (r.IsEmpty) return;
+        _dirty = _dirty.IsEmpty ? r : Rectangle.Union(_dirty, r);
+    }
+
+    /// <summary>Geçici öğelerin yeni yerini hesaplar; eski ve yeni bölgeyi yeniden çizilecek olarak işaretler.</summary>
+    void UpdateTransient()
+    {
+        var now = ComputeTransient();
+        AddDirty(_transient);
+        AddDirty(now);
+        _transient = now;
+    }
+
+    Rectangle ComputeTransient()
+    {
+        if (_current is null) return Rectangle.Empty;
+        var pts = _current.Points;
+
+        if (_current.Kind == StrokeKind.Line)
+            return SegBounds(pts[0], pts[^1], _current.Width);
+        if (_current.Kind == StrokeKind.Erase)
+            return SegBounds(pts[^1], pts[^1], _current.Width + 4);
+        return Rectangle.Empty;
+    }
+
+    static Rectangle SegBounds(PointF a, PointF b, float width)
+    {
+        float pad = width / 2f + 3f;
+        return Rectangle.FromLTRB(
+            (int)Math.Floor(Math.Min(a.X, b.X) - pad),
+            (int)Math.Floor(Math.Min(a.Y, b.Y) - pad),
+            (int)Math.Ceiling(Math.Max(a.X, b.X) + pad),
+            (int)Math.Ceiling(Math.Max(a.Y, b.Y) + pad));
+    }
+
+    // ---------------- Çizim yardımcıları ----------------
+
+    static void SetModes(Graphics g, bool erase)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        // Silgi: kaynağı olduğu gibi kopyalayıp şeffaf piksel yazar, yani çizimi siler
+        g.CompositingMode = erase ? CompositingMode.SourceCopy : CompositingMode.SourceOver;
+    }
+
+    static Pen CreatePen(StrokeKind kind, Color color, float width) =>
+        new(kind == StrokeKind.Erase ? Color.FromArgb(0, 0, 0, 0) : color, width)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round
+        };
+
+    /// <summary>Silginin bulunduğu yerde içi boş bir daire gösterir (boyutu silginin boyutu kadar).</summary>
+    static void DrawEraserCursor(Graphics g, Stroke s)
+    {
+        g.CompositingMode = CompositingMode.SourceOver;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        var p = s.Points[^1];
+        float r = s.Width / 2f;
+
+        // Hem açık hem koyu zeminde görünsün diye beyaz dış + siyah iç çizgi
+        using var outer = new Pen(Color.White, 3f);
+        using var inner = new Pen(Color.Black, 1f);
+        g.DrawEllipse(outer, p.X - r, p.Y - r, s.Width, s.Width);
+        g.DrawEllipse(inner, p.X - r, p.Y - r, s.Width, s.Width);
+    }
+
+    /// <summary>Bir çizgiyi baştan sona çizer (yeniden oluşturma, ileri alma ve düz çizgi için).</summary>
+    static void DrawStroke(Graphics g, Stroke s)
+    {
+        bool erase = s.Kind == StrokeKind.Erase;
+        SetModes(g, erase);
+        Color color = erase ? Color.FromArgb(0, 0, 0, 0) : s.Color;
+
+        if (s.Points.Count == 1)
+        {
+            using var brush = new SolidBrush(color);
+            var p = s.Points[0];
+            float r = s.Width / 2f;
+            g.FillEllipse(brush, p.X - r, p.Y - r, s.Width, s.Width);
+            return;
+        }
+
+        using var pen = new Pen(color, s.Width)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round
+        };
+
+        if (s.Kind == StrokeKind.Line)
+            g.DrawLine(pen, s.Points[0], s.Points[^1]);
+        else
+            g.DrawLines(pen, s.Points.ToArray());
+    }
+
+    public void Dispose()
+    {
+        _currentPen?.Dispose();
+        _clearBrush.Dispose();
+        _cg.Dispose();
+        _committed.Dispose();
+    }
+}
