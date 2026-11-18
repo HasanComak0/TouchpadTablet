@@ -18,9 +18,9 @@ internal sealed class SettingsPanel : UserControl
         ShortcutAction.ColorBlack, ShortcutAction.LineMode,
         ShortcutAction.ColorBlue, ShortcutAction.Undo,
         ShortcutAction.ColorRed, ShortcutAction.Redo,
-        ShortcutAction.Eraser, ShortcutAction.Whiteboard,
-        ShortcutAction.Controlled, ShortcutAction.NewLine,
-        ShortcutAction.Settings
+        ShortcutAction.Eraser, ShortcutAction.Clear,
+        ShortcutAction.Whiteboard, ShortcutAction.Controlled,
+        ShortcutAction.NewLine, ShortcutAction.Settings
     };
 
     static readonly ShortcutAction[] GeneralOrder =
@@ -124,7 +124,7 @@ internal sealed class SettingsPanel : UserControl
             () => _ctl.Writing.WordDelayMs, v => _ctl.Writing.WordDelayMs = v);
 
         AddHeader("ÇİZİM ALANI", x3, 46 + 4 * RowH + 16);
-        AddSliderRow(x3, 46 + 4 * RowH + 40, w3, "Çizim alanı genişliği", 0, 200, 5, v => $"+%{v}",
+        AddSliderRow(x3, 46 + 4 * RowH + 40, w3, "Çizim alanı genişliği", 0, 200, 1, v => $"+%{v}",
             () => (int)Math.Round((AreaLimits.MaxAreaScale - 1) * 100),
             v =>
             {

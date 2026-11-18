@@ -27,6 +27,7 @@ public sealed class MainForm : Form
     readonly NotifyIcon _tray;
 
     HotkeyManager? _hotkeys;
+    KeyboardGuard? _guard;
     KeyCapture? _capture;
     bool _panelOpen;
     bool _showBorder = true;
@@ -72,6 +73,7 @@ public sealed class MainForm : Form
         _reader.PadDetected += pad =>
         {
             _controller.SetPad(pad);
+            SyncAreaScaleFromArea();
             UpdateBorder();
             RefreshUi();
         };
@@ -141,6 +143,8 @@ public sealed class MainForm : Form
         _hotkeys = new HotkeyManager(Handle, _settings);
         _hotkeys.Triggered += OnAction;
         _hotkeys.Apply();
+        _guard = new KeyboardGuard(_settings);
+        _guard.Triggered += OnAction;
         if (_hotkeys.Failures.Count > 0)
             MessageBox.Show("Bazı kısayollar kaydedilemedi (başka bir program kullanıyor olabilir). Ayarlardan değiştirebilirsin.");
 
@@ -160,6 +164,7 @@ public sealed class MainForm : Form
         SaveSettings();
         _controller.SetEnabled(false);
         _controller.SetDrawMode(false);
+        _guard?.Dispose();
         _hotkeys?.Dispose();
         _blocker.Dispose();
         _tray.Visible = false;
@@ -208,6 +213,7 @@ public sealed class MainForm : Form
             case ShortcutAction.LineMode: _canvas.ToggleLineMode(); break;
             case ShortcutAction.Undo: _canvas.Undo(); break;
             case ShortcutAction.Redo: _canvas.Redo(); break;
+            case ShortcutAction.Clear: _canvas.ClearAll(); break;
             case ShortcutAction.Whiteboard: _canvas.ToggleWhiteboard(); break;
             case ShortcutAction.Controlled:
                 _controller.ToggleControlledWriting();
@@ -231,7 +237,7 @@ public sealed class MainForm : Form
         {
             _controller.SetDrawMode(true);
             _overlay.ShowOverlay();
-            _hotkeys?.SetDrawKeysActive(true); // tek tuşlar artık sadece bizde
+            _guard?.Start(); // klavye artık sadece bizde: atanmamış tuşlar da diğer uygulamalara gitmez
             ApplyCapture();
             UpdateBarVisibility();
             if (Visible) BringToFront();
@@ -241,7 +247,7 @@ public sealed class MainForm : Form
             CancelCapture();
             _controller.SetEnabled(false);      // önce yarım kalan çizgiyi bitir
             _controller.SetDrawMode(false);
-            _hotkeys?.SetDrawKeysActive(false); // tuşlar tekrar serbest
+            _guard?.Stop(); // klavye tekrar serbest
             _overlay.Hide();                    // çizimler silinmez, sadece gizlenir
             UpdateBarVisibility();
         }
@@ -434,6 +440,10 @@ public sealed class MainForm : Form
         if (_selectingArea) return; // zaten seçim ekranı açık
         _selectingArea = true;
 
+        // Esc ile seçimi iptal edebilmek için klavye koruması seçim sırasında kapalı
+        bool guardWasActive = _guard?.Active ?? false;
+        _guard?.Stop();
+
         try
         {
             CancelCapture();
@@ -448,6 +458,7 @@ public sealed class MainForm : Form
                 {
                     _controller.SetArea(area);
                     AreaStore.Save(_controller.Area);
+                    SyncAreaScaleFromArea(); // sürgü, seçilen alanın boyutunu göstersin
                 }
             }
 
@@ -456,17 +467,32 @@ public sealed class MainForm : Form
         finally
         {
             _selectingArea = false;
+            if (guardWasActive && _controller.DrawMode) _guard?.Start();
         }
 
         UpdateBorder();
         RefreshUi();
     }
 
-    /// <summary>Alan genişliği sınırı değişti: mevcut alanı yeni sınıra göre kırp.</summary>
+    /// <summary>"Çizim alanı genişliği" sürgüsü değişti: seçili alanı büyüt/küçült.</summary>
     void OnAreaLimitChanged()
     {
-        _controller.SetArea(_controller.Area);
+        _controller.ApplyAreaLimit();
+        SyncAreaScaleFromArea(); // ekrana sığmıyorsa değeri gerçek boyuta çek
         UpdateBorder();
+        RefreshUi();
+    }
+
+    /// <summary>
+    /// "Çizim alanı genişliği" değerini seçili alanın gerçek boyutuna eşitler
+    /// (touchpad'e göre yüzde, yukarı yuvarlanır). Böylece sürgü her zaman alanın boyutunu gösterir
+    /// ve sonraki seçimde en fazla bu kadar büyük alan seçilebilir.
+    /// </summary>
+    void SyncAreaScaleFromArea()
+    {
+        if (AreaLimits.GetScaleOf(_controller.Area, _controller.Pad) is not double scale) return;
+        int percent = Math.Clamp((int)Math.Ceiling((scale - 1) * 100 - 0.001), 0, 200);
+        AreaLimits.MaxAreaScale = 1 + percent / 100.0;
     }
 
     /// <summary>Çerçeveyi ve beyaz tahta bölgesini güncel alana ayarlar. Çerçeve çizim modunda veya ayarlar açıkken görünür.</summary>

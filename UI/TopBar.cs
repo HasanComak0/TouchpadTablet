@@ -18,6 +18,7 @@ internal sealed class TopBar : UserControl
     readonly BarButton _eraserBtn = new() { Text = "Silgi" };
     readonly BarButton _undo = new() { Text = "Geri" };
     readonly BarButton _redo = new() { Text = "İleri" };
+    readonly BarButton _clear = new() { Text = "Temizle" };
     readonly BarButton _board = new() { Text = "Tahta" };
     readonly BarButton _mode = new() { Text = "Kontrollü" };
     readonly BarButton _settings = new() { Text = "Ayarlar ▼" };
@@ -65,6 +66,7 @@ internal sealed class TopBar : UserControl
         _eraserBtn.Click += (_, _) => _canvas.ToggleEraser();
         _undo.Click += (_, _) => _canvas.Undo();
         _redo.Click += (_, _) => _canvas.Redo();
+        _clear.Click += (_, _) => _canvas.ClearAll();
         _board.Click += (_, _) => _canvas.ToggleWhiteboard();
         _mode.Click += (_, _) =>
         {
@@ -78,7 +80,7 @@ internal sealed class TopBar : UserControl
         Controls.AddRange(new Control[]
         {
             _penLabel, _pen, _penValue, _eraserLabel, _eraser, _eraserValue,
-            _line, _eraserBtn, _undo, _redo, _board, _mode, _settings
+            _line, _eraserBtn, _undo, _redo, _clear, _board, _mode, _settings
         });
 
         RefreshState(false, false);
@@ -133,6 +135,8 @@ internal sealed class TopBar : UserControl
         _undo.KeyHint = Hint(ShortcutAction.Undo);
         _redo.Dimmed = _canvas.RedoCount == 0;
         _redo.KeyHint = Hint(ShortcutAction.Redo);
+        _clear.Dimmed = _canvas.StrokeCount == 0;
+        _clear.KeyHint = Hint(ShortcutAction.Clear);
         _board.Active = _canvas.Whiteboard;
         _board.KeyHint = Hint(ShortcutAction.Whiteboard);
         _mode.Active = _ctl.ControlledWriting;
@@ -147,32 +151,39 @@ internal sealed class TopBar : UserControl
 
     void LayoutItems()
     {
-        var buttons = new[] { _line, _eraserBtn, _undo, _redo, _board, _mode };
+        var buttons = new[] { _line, _eraserBtn, _undo, _redo, _clear, _board, _mode };
 
         // Sürgüler dışındaki her şeyin kapladığı genişlik
-        int fixedWidth = 12 + _badge.Width + 12 + _swatches.Sum(sw => sw.Width) + 10
-            + _penLabel.Width + 6 + 4 + _penValue.Width + 12
-            + _eraserLabel.Width + 6 + 4 + _eraserValue.Width + 12
-            + buttons.Sum(b => b.Width) + 6 * (buttons.Length - 1);
+        int FixedWidth(bool labels) =>
+            12 + _badge.Width + 12 + _swatches.Sum(sw => sw.Width) + 10
+            + (labels ? _penLabel.Width + 6 + _eraserLabel.Width + 6 : 0)
+            + 4 + _penValue.Width + 12 + 4 + _eraserValue.Width + 12
+            + buttons.Sum(btn => btn.Width) + 6 * (buttons.Length - 1);
 
-        // Ayarlar düğmesiyle çakışmasın: sığmazsa sürgüleri daralt (en az 44 px), bolsa en fazla 96 px yap
-        int available = Width - 12 - _settings.Width - 14 - fixedWidth;
+        // Sağdaki Ayarlar düğmesiyle çakışmasın
+        int reserved = 12 + _settings.Width + 14;
+
+        // Sürgüler çok daralacaksa "Kalem"/"Silgi" yazılarını gizle
+        bool showLabels = (Width - reserved - FixedWidth(true)) / 2 >= 56;
+        int available = Width - reserved - FixedWidth(showLabels);
         int sliderWidth = Math.Clamp(available / 2, 44, 96);
         _pen.Width = sliderWidth;
         _eraser.Width = sliderWidth;
+        _penLabel.Visible = showLabels;
+        _eraserLabel.Visible = showLabels;
 
         int x = 12;
         Place(_badge, ref x, 12);
         foreach (var sw in _swatches) Place(sw, ref x, 0);
         x += 10;
-        Place(_penLabel, ref x, 6);
+        if (showLabels) Place(_penLabel, ref x, 6);
         Place(_pen, ref x, 4);
         Place(_penValue, ref x, 12);
-        Place(_eraserLabel, ref x, 6);
+        if (showLabels) Place(_eraserLabel, ref x, 6);
         Place(_eraser, ref x, 4);
         Place(_eraserValue, ref x, 12);
-        foreach (var b in buttons)
-            Place(b, ref x, 6);
+        foreach (var btn in buttons)
+            Place(btn, ref x, 6);
 
         _settings.Left = Width - 12 - _settings.Width;
         _settings.Top = (Height - _settings.Height) / 2;

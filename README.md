@@ -16,7 +16,7 @@ dotnet run
 - Ekranın üstünde bir **çubuk** görünür. `Ctrl+Alt+D` ile **çizim modunu** aç/kapat.
 - `Ctrl+Alt+A` ile yazı yazacağın alanı seç (en büyük alan touchpad boyutunun 1,2 katıdır).
 - Çizim modundayken tek tuşlar çalışır: `1 2 3` renk, `E` silgi, `L` düz çizgi, `Z` geri al, `Y` ileri al,
-  `G` beyaz tahta, `M` kontrollü yazı, `N` yeni satır, `S` ayarlar. Çizim modunu kapatınca bu tuşlar serbest kalır.
+  `T` temizle (geri alınabilir), `G` beyaz tahta, `M` kontrollü yazı, `N` yeni satır, `S` ayarlar. Çizim modu açıkken klavyenin tamamı bizde kalır (atanmamış tuşlar da diğer uygulamalara gitmez); kapatınca hepsi serbest kalır.
 - **Ayarlar** (`S` veya çubuktaki Ayarlar düğmesi): çubuk aşağı doğru uzar. Kısayolları değiştir (tuşa tıkla, yeni tuşa bas),
   kalem/silgi/kontrollü yazı sürgülerini ayarla. Ayarlar açıkken touchpad fare gibi çalışır, kapatınca çizime devam edersin.
 - Sistem tepsisindeki simgeden çubuğu gizleyebilir, çizim modunu açıp kapatabilir, uygulamadan çıkabilirsin.

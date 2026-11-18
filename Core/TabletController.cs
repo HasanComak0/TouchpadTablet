@@ -59,6 +59,18 @@ public sealed class TabletController
         _controlled.Reset();
     }
 
+    /// <summary>
+    /// "Çizim alanı genişliği" değiştiğinde çağrılır: seçili alanı merkezi sabit tutarak
+    /// yeni ölçeğe göre hem büyütür hem küçültür (ekranı geçemez).
+    /// </summary>
+    public void ApplyAreaLimit()
+    {
+        if (AreaLimits.GetScaleOf(Area, Pad) is double current && current > 0.01)
+            Area = AreaLimits.Rescale(Area, AreaLimits.MaxAreaScale / current);
+        Area = AreaLimits.Clamp(Area, AreaLimits.GetMaxFractions(Pad));
+        _controlled.Reset();
+    }
+
     public void SetEnabled(bool on)
     {
         if (Enabled == on) return;

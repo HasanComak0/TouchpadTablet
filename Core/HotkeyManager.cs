@@ -3,8 +3,8 @@ using static TouchpadTablet.Native.NativeMethods;
 namespace TouchpadTablet.Core;
 
 /// <summary>
-/// Kısayolları Windows'a kaydeder. Genel kısayollar her zaman, çizim kısayolları
-/// (tek tuşlar) sadece çizim modu açıkken kayıtlıdır; mod kapanınca tuşlar serbest kalır.
+/// Genel kısayolları (Ctrl+Alt+... gibi) Windows'a kaydeder. Çizim modundaki tek tuşlar
+/// burada değil, KeyboardGuard içinde işlenir.
 /// </summary>
 public sealed class HotkeyManager : IDisposable
 {
@@ -15,7 +15,6 @@ public sealed class HotkeyManager : IDisposable
     readonly AppSettings _settings;
     readonly List<int> _registered = new();
     readonly List<ShortcutAction> _failures = new();
-    bool _drawActive;
 
     public HotkeyManager(IntPtr hwnd, AppSettings settings)
     {
@@ -28,12 +27,6 @@ public sealed class HotkeyManager : IDisposable
 
     public event Action<ShortcutAction>? Triggered;
 
-    public void SetDrawKeysActive(bool active)
-    {
-        _drawActive = active;
-        Apply();
-    }
-
     /// <summary>Mevcut ayarlara göre tüm kısayolları yeniden kaydeder.</summary>
     public void Apply()
     {
@@ -42,7 +35,7 @@ public sealed class HotkeyManager : IDisposable
 
         foreach (var info in ShortcutCatalog.All)
         {
-            if (!info.Global && !_drawActive) continue;
+            if (!info.Global) continue; // çizim tuşlarını çizim modunda KeyboardGuard yönetir
 
             var sc = _settings.Get(info.Action);
             int id = BaseId + (int)info.Action;

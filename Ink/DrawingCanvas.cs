@@ -247,12 +247,32 @@ public sealed class DrawingCanvas : IDisposable
         ToolChanged?.Invoke();
     }
 
+    /// <summary>Ekrandaki her şeyi siler. "Geri al" ile geri getirilebilir.</summary>
+    public void ClearAll()
+    {
+        if (_current is not null) return;
+        // Zaten boşsa (hiç çizgi yok ya da son işlem temizleme) bir şey yapma
+        if (_strokes.Count == 0 || _strokes[^1].Kind == StrokeKind.Clear) return;
+
+        var clear = new Stroke { Kind = StrokeKind.Clear };
+        _strokes.Add(clear);
+        _redo.Clear();
+        DrawStroke(_cg, clear);
+        InvalidateAll();
+
+        Changed?.Invoke();
+        ToolChanged?.Invoke();
+    }
+
     void Rebuild()
     {
         _cg.CompositingMode = CompositingMode.SourceCopy;
         _cg.Clear(Color.Transparent);
-        foreach (var s in _strokes)
-            DrawStroke(_cg, s);
+
+        // Son "temizle"den öncesi zaten silinmiş sayılır, oradan başla
+        int start = Math.Max(0, _strokes.FindLastIndex(x => x.Kind == StrokeKind.Clear));
+        for (int i = start; i < _strokes.Count; i++)
+            DrawStroke(_cg, _strokes[i]);
         InvalidateAll();
     }
 
@@ -371,6 +391,13 @@ public sealed class DrawingCanvas : IDisposable
     /// <summary>Bir çizgiyi baştan sona çizer (yeniden oluşturma, ileri alma ve düz çizgi için).</summary>
     static void DrawStroke(Graphics g, Stroke s)
     {
+        if (s.Kind == StrokeKind.Clear)
+        {
+            g.CompositingMode = CompositingMode.SourceCopy;
+            g.Clear(Color.Transparent);
+            return;
+        }
+
         bool erase = s.Kind == StrokeKind.Erase;
         SetModes(g, erase);
         Color color = erase ? Color.FromArgb(0, 0, 0, 0) : s.Color;

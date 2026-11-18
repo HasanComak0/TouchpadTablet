@@ -4,7 +4,8 @@ public enum StrokeKind
 {
     Freehand, // serbest çizgi
     Line,     // düz çizgi (başlangıç - bitiş)
-    Erase     // silgi
+    Erase,    // silgi
+    Clear     // her şeyi temizle (geri alınabilir)
 }
 
 /// <summary>Tek bir çizim hareketi (parmak bastığından kaldırdığına kadar).</summary>
