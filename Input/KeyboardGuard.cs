@@ -18,14 +18,22 @@ public sealed class KeyboardGuard : IDisposable
     readonly SynchronizationContext? _ui = SynchronizationContext.Current;
     readonly HashSet<int> _down = new(); // basılı tutulan tuşlar (otomatik tekrarı saymamak için)
     IntPtr _hook = IntPtr.Zero;
+    bool _penDown;
 
     public KeyboardGuard(AppSettings settings)
     {
         _settings = settings;
+        PenKeyCode = settings.PenKeyCode;
         _proc = Callback;
     }
 
     public bool Active => _hook != IntPtr.Zero;
+
+    /// <summary>Hassas modda basılı tutulunca çizdiren tuşun sanal tuş kodu (Keys değeri).</summary>
+    public int PenKeyCode { get; set; }
+
+    /// <summary>Çizme tuşu basıldı/bırakıldı (arayüz iş parçacığında bildirilir).</summary>
+    public event Action<bool>? PenKeyChanged;
 
     /// <summary>Bir kısayol tetiklendi (arayüz iş parçacığında, hook dışında çağrılır).</summary>
     public event Action<ShortcutAction>? Triggered;
@@ -44,6 +52,7 @@ public sealed class KeyboardGuard : IDisposable
         UnhookWindowsHookEx(_hook);
         _hook = IntPtr.Zero;
         _down.Clear();
+        _penDown = false;
     }
 
     IntPtr Callback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -53,6 +62,18 @@ public sealed class KeyboardGuard : IDisposable
             int vk = Marshal.ReadInt32(lParam, 0);
             uint flags = (uint)Marshal.ReadInt32(lParam, 8);
             bool injected = (flags & LLKHF_INJECTED) != 0; // başka yazılımın gönderdiği tuşlara dokunma
+
+            if (!injected && vk == PenKeyCode)
+            {
+                // Çizme tuşu: basılı olduğu sürece hassas modda çizilir
+                int penMsg = (int)wParam;
+                bool pressed = penMsg == WM_KEYDOWN || penMsg == WM_SYSKEYDOWN;
+                if (pressed != _penDown)
+                {
+                    _penDown = pressed;
+                    PostPenKey(pressed);
+                }
+            }
 
             if (!injected && !ShouldPass((Keys)vk))
             {
@@ -87,6 +108,12 @@ public sealed class KeyboardGuard : IDisposable
             if (_settings.Get(info.Action).Equals(sc))
                 return info.Action;
         return null;
+    }
+
+    void PostPenKey(bool down)
+    {
+        if (_ui is not null) _ui.Post(_ => PenKeyChanged?.Invoke(down), null);
+        else PenKeyChanged?.Invoke(down);
     }
 
     /// <summary>İşlemi hook'un dışında çalıştır (hook içinde ağır iş yapmamak için).</summary>

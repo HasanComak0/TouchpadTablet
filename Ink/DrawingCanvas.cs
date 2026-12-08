@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 namespace TouchpadTablet.Ink;
 
@@ -28,6 +29,7 @@ public sealed class DrawingCanvas : IDisposable
     readonly SolidBrush _clearBrush = new(Color.FromArgb(0, 0, 0, 0));
 
     Stroke? _current;                     // şu an çizilen çizgi
+    PointF? _hover;                       // hassas moddaki imleç noktası (null: gizli)
     Pen? _currentPen;                     // süren serbest çizgi/silgi için kalem
     Rectangle _dirty;                     // ekrana yansıtılması gereken bölge
     Rectangle _transient;                 // geçici öğelerin (düz çizgi önizlemesi, silgi dairesi) bölgesi
@@ -87,6 +89,7 @@ public sealed class DrawingCanvas : IDisposable
     {
         ColorIndex = Math.Clamp(index, 0, Palette.Length - 1);
         EraserMode = false;
+        RefreshHover();
         ToolChanged?.Invoke();
     }
 
@@ -95,6 +98,7 @@ public sealed class DrawingCanvas : IDisposable
         px = Math.Clamp(px, 1, 40);
         if (px == Thickness) return;
         Thickness = px;
+        RefreshHover();
         ToolChanged?.Invoke();
     }
 
@@ -103,6 +107,7 @@ public sealed class DrawingCanvas : IDisposable
         px = Math.Clamp(px, 4, 120);
         if (px == EraserWidth) return;
         EraserWidth = px;
+        RefreshHover();
         ToolChanged?.Invoke();
     }
 
@@ -116,6 +121,7 @@ public sealed class DrawingCanvas : IDisposable
     public void ToggleEraser()
     {
         EraserMode = !EraserMode;
+        RefreshHover();
         ToolChanged?.Invoke();
     }
 
@@ -247,6 +253,27 @@ public sealed class DrawingCanvas : IDisposable
         ToolChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Hassas moddaki imleci gösterir (seçili renkte, kalem boyutunda nokta; silgideyse silgi dairesi).
+    /// null verilirse gizler.
+    /// </summary>
+    public void SetHover(PointF? point)
+    {
+        if (point is null && _hover is null) return;
+        if (point is { } p && _hover is { } h && p == h) return;
+        _hover = point;
+        UpdateTransient();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Renk/boyut/araç değişince görünür imleci yeniden çizdir.</summary>
+    void RefreshHover()
+    {
+        if (_hover is null) return;
+        UpdateTransient();
+        Changed?.Invoke();
+    }
+
     /// <summary>Ekrandaki her şeyi siler. "Geri al" ile geri getirilebilir.</summary>
     public void ClearAll()
     {
@@ -292,29 +319,74 @@ public sealed class DrawingCanvas : IDisposable
     /// Verilen bölgeyi yüzeye çizer: (beyaz zemin) + kalıcı çizim + geçici öğeler
     /// (düz çizgi önizlemesi, silgi dairesi). Sadece o bölge yeniden hesaplanır.
     /// </summary>
-    public void PaintRegion(Graphics g, Rectangle region)
+    public void PaintRegion(Graphics g, Bitmap target, Rectangle region)
     {
+        // Zemin + kalıcı çizim, GDI+ yerine doğrudan piksel kopyalamayla yazılır:
+        // DrawImage bölgenin kenarlarında yarı saydam 1 piksellik izler bırakıyordu.
+        _cg.Flush(FlushIntention.Sync);
+        ComposeBase(target, region);
+
+        g.PixelOffsetMode = PixelOffsetMode.Default;
         g.SetClip(region);
-
-        g.CompositingMode = CompositingMode.SourceCopy;
-        g.FillRectangle(_clearBrush, region); // bölgeyi şeffaf yap
-
-        if (Whiteboard)
-        {
-            var board = Rectangle.Intersect(region, BoardBounds);
-            if (!board.IsEmpty) g.FillRectangle(Brushes.White, board);
-            g.CompositingMode = CompositingMode.SourceOver;
-        }
-
-        g.InterpolationMode = InterpolationMode.NearestNeighbor;
-        g.DrawImage(_committed, region, region.X, region.Y, region.Width, region.Height, GraphicsUnit.Pixel);
 
         if (_current is { Kind: StrokeKind.Line } line)
             DrawStroke(g, line);
         else if (_current is { Kind: StrokeKind.Erase } erasing)
             DrawEraserCursor(g, erasing);
 
+        if (_hover is { } hover && _current is not { Kind: StrokeKind.Erase })
+            DrawHoverCursor(g, hover);
+
         g.ResetClip();
+    }
+
+    /// <summary>
+    /// Bölgeyi hedefe yazar: kalıcı çizim aynen kopyalanır; beyaz tahta açıksa tahta bölgesindeki
+    /// pikseller beyaz zeminin üstüne bindirilir (önceden çarpılmış alfa ile).
+    /// </summary>
+    void ComposeBase(Bitmap target, Rectangle region)
+    {
+        var src = _committed.LockBits(region, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+        var dst = target.LockBits(region, ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+        try
+        {
+            int w = region.Width;
+            var row = new int[w];
+            var board = Whiteboard ? Rectangle.Intersect(region, BoardBounds) : Rectangle.Empty;
+
+            for (int y = 0; y < region.Height; y++)
+            {
+                Marshal.Copy(src.Scan0 + y * src.Stride, row, 0, w);
+
+                int absY = region.Y + y;
+                if (!board.IsEmpty && absY >= board.Top && absY < board.Bottom)
+                {
+                    for (int x = board.Left - region.X; x < board.Right - region.X; x++)
+                        row[x] = OverWhite(row[x]);
+                }
+
+                Marshal.Copy(row, 0, dst.Scan0 + y * dst.Stride, w);
+            }
+        }
+        finally
+        {
+            _committed.UnlockBits(src);
+            target.UnlockBits(dst);
+        }
+    }
+
+    /// <summary>Önceden çarpılmış ARGB pikseli opak beyaz zeminin üstüne koyar.</summary>
+    static int OverWhite(int pixel)
+    {
+        uint p = (uint)pixel;
+        uint alpha = p >> 24;
+        if (alpha == 255) return pixel;
+
+        uint inv = 255 - alpha;
+        uint r = Math.Min(255u, ((p >> 16) & 0xFF) + inv);
+        uint g = Math.Min(255u, ((p >> 8) & 0xFF) + inv);
+        uint b = Math.Min(255u, (p & 0xFF) + inv);
+        return unchecked((int)(0xFF000000u | (r << 16) | (g << 8) | b));
     }
 
     void AddDirty(Rectangle r)
@@ -334,14 +406,24 @@ public sealed class DrawingCanvas : IDisposable
 
     Rectangle ComputeTransient()
     {
-        if (_current is null) return Rectangle.Empty;
-        var pts = _current.Points;
+        var result = Rectangle.Empty;
 
-        if (_current.Kind == StrokeKind.Line)
-            return SegBounds(pts[0], pts[^1], _current.Width);
-        if (_current.Kind == StrokeKind.Erase)
-            return SegBounds(pts[^1], pts[^1], _current.Width + 4);
-        return Rectangle.Empty;
+        if (_current is not null)
+        {
+            var pts = _current.Points;
+            if (_current.Kind == StrokeKind.Line)
+                result = SegBounds(pts[0], pts[^1], _current.Width);
+            else if (_current.Kind == StrokeKind.Erase)
+                result = SegBounds(pts[^1], pts[^1], _current.Width + 4);
+        }
+
+        if (_hover is { } h)
+        {
+            float d = EraserMode ? EraserWidth : Math.Max(Thickness, 5);
+            var hb = SegBounds(h, h, d + 4);
+            result = result.IsEmpty ? hb : Rectangle.Union(result, hb);
+        }
+        return result;
     }
 
     static Rectangle SegBounds(PointF a, PointF b, float width)
@@ -373,19 +455,39 @@ public sealed class DrawingCanvas : IDisposable
         };
 
     /// <summary>Silginin bulunduğu yerde içi boş bir daire gösterir (boyutu silginin boyutu kadar).</summary>
-    static void DrawEraserCursor(Graphics g, Stroke s)
+    static void DrawEraserCursor(Graphics g, Stroke s) => DrawEraserCircle(g, s.Points[^1], s.Width);
+
+    static void DrawEraserCircle(Graphics g, PointF p, float width)
     {
         g.CompositingMode = CompositingMode.SourceOver;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        var p = s.Points[^1];
-        float r = s.Width / 2f;
+        float r = width / 2f;
 
         // Hem açık hem koyu zeminde görünsün diye beyaz dış + siyah iç çizgi
         using var outer = new Pen(Color.White, 3f);
         using var inner = new Pen(Color.Black, 1f);
-        g.DrawEllipse(outer, p.X - r, p.Y - r, s.Width, s.Width);
-        g.DrawEllipse(inner, p.X - r, p.Y - r, s.Width, s.Width);
+        g.DrawEllipse(outer, p.X - r, p.Y - r, width, width);
+        g.DrawEllipse(inner, p.X - r, p.Y - r, width, width);
+    }
+
+    /// <summary>Hassas mod imleci: seçili renkte, kalem boyutunda nokta (silgideyse silgi dairesi).</summary>
+    void DrawHoverCursor(Graphics g, PointF p)
+    {
+        if (EraserMode)
+        {
+            DrawEraserCircle(g, p, EraserWidth);
+            return;
+        }
+
+        g.CompositingMode = CompositingMode.SourceOver;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        float d = Math.Max(Thickness, 5); // çok ince kalemde de görünsün
+        using var fill = new SolidBrush(CurrentColor.Color);
+        using var halo = new Pen(Color.FromArgb(170, 255, 255, 255), 1.5f);
+        g.FillEllipse(fill, p.X - d / 2, p.Y - d / 2, d, d);
+        g.DrawEllipse(halo, p.X - d / 2 - 0.75f, p.Y - d / 2 - 0.75f, d + 1.5f, d + 1.5f);
     }
 
     /// <summary>Bir çizgiyi baştan sona çizer (yeniden oluşturma, ileri alma ve düz çizgi için).</summary>

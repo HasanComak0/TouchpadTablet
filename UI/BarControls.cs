@@ -358,3 +358,53 @@ internal sealed class KeyButton : FlatControl
         TextRenderer.DrawText(g, Shown, Theme.UiMono, new Rectangle(0, 0, Width, Height), fg, CenterFlags);
     }
 }
+
+/// <summary>Açık/kapalı anahtarı.</summary>
+internal sealed class ToggleSwitch : FlatControl
+{
+    bool _checked;
+
+    public event Action<bool>? CheckedChanged;
+
+    public ToggleSwitch()
+    {
+        Size = new Size(46, 24);
+    }
+
+    public bool Checked => _checked;
+
+    /// <summary>Olay üretmeden durumu günceller (başka yerden senkronize ederken).</summary>
+    public void SetCheckedSilently(bool value)
+    {
+        if (_checked == value) return;
+        _checked = value;
+        Invalidate();
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        base.OnClick(e);
+        _checked = !_checked;
+        Invalidate();
+        CheckedChanged?.Invoke(_checked);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        using (var path = Theme.RoundRect(new RectangleF(0.5f, 2.5f, Width - 1, Height - 5), (Height - 5) / 2f))
+        {
+            using var brush = new SolidBrush(_checked ? Theme.Accent : Theme.Btn);
+            using var pen = new Pen(_checked ? Theme.Accent : Theme.Border);
+            g.FillPath(brush, path);
+            g.DrawPath(pen, path);
+        }
+
+        float d = Height - 8;
+        float x = _checked ? Width - d - 4 : 4;
+        using var thumb = new SolidBrush(_checked ? Color.FromArgb(17, 17, 17) : Color.White);
+        g.FillEllipse(thumb, x, 4, d, d);
+    }
+}

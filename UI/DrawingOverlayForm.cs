@@ -138,7 +138,7 @@ public sealed class DrawingOverlayForm : Form
         var dirty = _canvas.TakeDirty();
         if (dirty.IsEmpty) return;
 
-        _canvas.PaintRegion(_g, dirty);
+        _canvas.PaintRegion(_g, _view, dirty);
 
         Marshal.WriteInt32(_pDirty, 0, dirty.Left);
         Marshal.WriteInt32(_pDirty, 4, dirty.Top);

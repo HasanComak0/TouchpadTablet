@@ -20,7 +20,7 @@ internal sealed class TopBar : UserControl
     readonly BarButton _redo = new() { Text = "İleri" };
     readonly BarButton _clear = new() { Text = "Temizle" };
     readonly BarButton _board = new() { Text = "Tahta" };
-    readonly BarButton _mode = new() { Text = "Kontrollü" };
+    readonly BarButton _hover = new() { Text = "Hassas" };
     readonly BarButton _settings = new() { Text = "Ayarlar ▼" };
 
     public event Action? DrawToggleRequested;
@@ -68,9 +68,9 @@ internal sealed class TopBar : UserControl
         _redo.Click += (_, _) => _canvas.Redo();
         _clear.Click += (_, _) => _canvas.ClearAll();
         _board.Click += (_, _) => _canvas.ToggleWhiteboard();
-        _mode.Click += (_, _) =>
+        _hover.Click += (_, _) =>
         {
-            _ctl.ToggleControlledWriting();
+            _ctl.ToggleHoverMode();
             Committed?.Invoke();
         };
         _settings.Click += (_, _) => SettingsToggleRequested?.Invoke();
@@ -80,7 +80,7 @@ internal sealed class TopBar : UserControl
         Controls.AddRange(new Control[]
         {
             _penLabel, _pen, _penValue, _eraserLabel, _eraser, _eraserValue,
-            _line, _eraserBtn, _undo, _redo, _clear, _board, _mode, _settings
+            _line, _eraserBtn, _undo, _redo, _clear, _board, _hover, _settings
         });
 
         RefreshState(false, false);
@@ -139,8 +139,8 @@ internal sealed class TopBar : UserControl
         _clear.KeyHint = Hint(ShortcutAction.Clear);
         _board.Active = _canvas.Whiteboard;
         _board.KeyHint = Hint(ShortcutAction.Whiteboard);
-        _mode.Active = _ctl.ControlledWriting;
-        _mode.KeyHint = Hint(ShortcutAction.Controlled);
+        _hover.Active = _ctl.HoverMode;
+        _hover.KeyHint = Hint(ShortcutAction.Hover);
 
         _settings.Active = panelOpen;
         _settings.Text = panelOpen ? "Ayarlar ▲" : "Ayarlar ▼";
@@ -151,7 +151,7 @@ internal sealed class TopBar : UserControl
 
     void LayoutItems()
     {
-        var buttons = new[] { _line, _eraserBtn, _undo, _redo, _clear, _board, _mode };
+        var buttons = new[] { _line, _eraserBtn, _undo, _redo, _clear, _board, _hover };
 
         // Sürgüler dışındaki her şeyin kapladığı genişlik
         int FixedWidth(bool labels) =>

@@ -20,6 +20,11 @@ public sealed class KeyCapture : IDisposable
     public event Action<Shortcut>? Captured;
     public event Action? Cancelled;
 
+    /// <summary>true ise Ctrl/Alt/Shift dahil herhangi bir tek tuşu yakalar (çizme tuşu seçimi için).</summary>
+    public bool SingleKey { get; init; }
+
+    public event Action<Keys>? KeyCaptured;
+
     public KeyCapture()
     {
         _proc = Callback;
@@ -39,6 +44,15 @@ public sealed class KeyCapture : IDisposable
             if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
             {
                 var vk = (Keys)Marshal.ReadInt32(lParam, 0);
+
+                if (SingleKey)
+                {
+                    _done = true;
+                    if (vk == Keys.Escape) Post(() => Cancelled?.Invoke());
+                    else Post(() => KeyCaptured?.Invoke(vk));
+                    return (IntPtr)1;
+                }
+
                 if (!IsModifier(vk))
                 {
                     _done = true;

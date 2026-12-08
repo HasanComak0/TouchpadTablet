@@ -16,6 +16,9 @@ public sealed class MouseBlocker : IDisposable
     public int Swallowed { get; private set; }
     public int Passed { get; private set; }
 
+    /// <summary>Touchpad'in sol tıkı yutuldu: true = basıldı, false = bırakıldı (hassas mod çizdirmek için kullanır).</summary>
+    public event Action<bool>? LeftButtonChanged;
+
     public MouseBlocker()
     {
         _proc = Callback;
@@ -44,6 +47,8 @@ public sealed class MouseBlocker : IDisposable
                 if ((flags & LLMHF_INJECTED) == 0)
                 {
                     Swallowed++;
+                    if (msg == WM_LBUTTONDOWN) LeftButtonChanged?.Invoke(true);
+                    else if (msg == WM_LBUTTONUP) LeftButtonChanged?.Invoke(false);
                     return (IntPtr)1; // touchpad'in kendi fare olayını yut
                 }
                 Passed++;

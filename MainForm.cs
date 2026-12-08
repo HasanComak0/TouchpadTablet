@@ -88,12 +88,15 @@ public sealed class MainForm : Form
         };
         _canvas.ToolChanged += RefreshUi;
         _controller.WritingChanged += RefreshUi;
+        _controller.HoverChanged += RefreshUi;
+        _blocker.LeftButtonChanged += down => _controller.SetClickDown(down); // fiziksel/tap tık: hassas modda çizdirir
 
         _bar.DrawToggleRequested += () => SetDrawMode(!_controller.DrawMode);
         _bar.SettingsToggleRequested += () => SetPanelOpen(!_panelOpen);
         _bar.Committed += SaveSettings;
         _panel.Committed += SaveSettings;
         _panel.ShortcutClicked += BeginCapture;
+        _panel.PenKeyClicked += BeginPenKeyCapture;
         _panel.ResetClicked += ResetAll;
         _panel.ExitClicked += Close;
         _panel.HideBarClicked += ToggleBarVisible;
@@ -145,6 +148,7 @@ public sealed class MainForm : Form
         _hotkeys.Apply();
         _guard = new KeyboardGuard(_settings);
         _guard.Triggered += OnAction;
+        _guard.PenKeyChanged += down => _controller.SetPenKeyDown(down); // çizme tuşu
         if (_hotkeys.Failures.Count > 0)
             MessageBox.Show("Bazı kısayollar kaydedilemedi (başka bir program kullanıyor olabilir). Ayarlardan değiştirebilirsin.");
 
@@ -217,6 +221,10 @@ public sealed class MainForm : Form
             case ShortcutAction.Whiteboard: _canvas.ToggleWhiteboard(); break;
             case ShortcutAction.Controlled:
                 _controller.ToggleControlledWriting();
+                SaveSettings();
+                break;
+            case ShortcutAction.Hover:
+                _controller.ToggleHoverMode();
                 SaveSettings();
                 break;
             case ShortcutAction.NewLine: _controller.NewLine(); break;
@@ -354,6 +362,7 @@ public sealed class MainForm : Form
         _settings.ApplyTo(_canvas, _controller);
         _settings.Save();
         _hotkeys?.Apply();
+        if (_guard is not null) _guard.PenKeyCode = _settings.PenKeyCode;
         _panel.RefreshShortcuts();
         _panel.SyncValues();
         RefreshUi();
@@ -418,6 +427,58 @@ public sealed class MainForm : Form
         _panel.RefreshShortcuts();
         RefreshUi();
         ShowHotkeyFailures();
+    }
+
+    // ---------------- Çizme tuşu atama (hassas mod) ----------------
+
+    void BeginPenKeyCapture()
+    {
+        CancelCapture();
+        _panel.SetPenKeyCapturing(true);
+        _panel.ShowMessage("Çizme tuşu olarak kullanacağın tuşa bas, Shift gibi tek başına da olur (iptal: Esc).", false);
+
+        var capture = new KeyCapture { SingleKey = true };
+        capture.KeyCaptured += key =>
+        {
+            _capture = null;
+            ApplyPenKey(key);
+        };
+        capture.Cancelled += () =>
+        {
+            _capture = null;
+            _panel.SetPenKeyCapturing(false);
+            _panel.ShowDefaultMessage();
+        };
+
+        if (!capture.Start())
+        {
+            _panel.SetPenKeyCapturing(false);
+            _panel.ShowMessage("Tuş yakalama başlatılamadı.", true);
+            return;
+        }
+        _capture = capture;
+    }
+
+    void ApplyPenKey(Keys key)
+    {
+        // Çizme tuşu, tek başına atanmış bir kısayolla çakışmasın
+        foreach (var info in ShortcutCatalog.All)
+        {
+            var sc = _settings.Get(info.Action);
+            if (!sc.HasModifier && sc.Key == key)
+            {
+                _panel.SetPenKeyCapturing(false);
+                _panel.ShowMessage($"{KeyNames.Friendly(key)} zaten \"{info.Label}\" için kullanılıyor.", true);
+                return;
+            }
+        }
+
+        _settings.PenKeyCode = (int)key;
+        _settings.Save();
+        if (_guard is not null) _guard.PenKeyCode = (int)key;
+        _panel.SetPenKeyCapturing(false);
+        _panel.RefreshShortcuts();
+        ShowHotkeyFailures(); // varsayılan mesajı geri getirir
     }
 
     void ShowHotkeyFailures()

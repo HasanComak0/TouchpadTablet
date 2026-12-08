@@ -20,6 +20,7 @@ public enum ShortcutAction
     Redo,
     Clear,
     Whiteboard,
+    Hover,
     Controlled,
     NewLine,
     Settings
@@ -48,7 +49,8 @@ public static class ShortcutCatalog
         new(ShortcutAction.Redo, "İleri al", false, new Shortcut(Keys.Y)),
         new(ShortcutAction.Clear, "Temizle", false, new Shortcut(Keys.T)),
         new(ShortcutAction.Whiteboard, "Beyaz tahta", false, new Shortcut(Keys.G)),
-        new(ShortcutAction.Controlled, "Kontrollü yazı", false, new Shortcut(Keys.M)),
+        new(ShortcutAction.Hover, "Hassas mod", false, new Shortcut(Keys.H)),
+        new(ShortcutAction.Controlled, "Kontrollü yazı", true, CtrlAlt(Keys.M)),
         new(ShortcutAction.NewLine, "Yeni satır", false, new Shortcut(Keys.N)),
         new(ShortcutAction.Settings, "Ayarlar", false, new Shortcut(Keys.S)),
     };

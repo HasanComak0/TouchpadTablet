@@ -18,6 +18,12 @@ public sealed class AppSettings
     /// <summary>Çizim alanı, touchpad boyutundan en fazla bu kadar yüzde büyük seçilebilir (0-200).</summary>
     public int AreaExtraPercent { get; set; } = 20;
 
+    /// <summary>Hassas mod (imleç önizlemeli çizim) açık mı.</summary>
+    public bool HoverMode { get; set; }
+
+    /// <summary>Hassas modda basılı tutulunca çizdiren tuş (Keys değeri). Varsayılan: Sol Shift.</summary>
+    public int PenKeyCode { get; set; } = (int)Keys.LShiftKey;
+
     /// <summary>Eylem adı → kısayol metni (örn. "Undo" → "Z"). Olmayanlar varsayılanı kullanır.</summary>
     public Dictionary<string, string> Shortcuts { get; set; } = new();
 
@@ -58,6 +64,7 @@ public sealed class AppSettings
         controller.Writing.WordDelayMs = Math.Clamp(WordDelayMs, 300, 6000);
         controller.SetWritingScale(Scale);
         controller.SetControlledWriting(ControlledWriting);
+        controller.SetHoverMode(HoverMode);
     }
 
     public void CaptureFrom(DrawingCanvas canvas, TabletController controller)
@@ -70,6 +77,7 @@ public sealed class AppSettings
         LetterDelayMs = controller.Writing.LetterDelayMs;
         WordDelayMs = controller.Writing.WordDelayMs;
         ControlledWriting = controller.ControlledWriting;
+        HoverMode = controller.HoverMode;
     }
 
     public void ResetToDefaults()
@@ -83,6 +91,8 @@ public sealed class AppSettings
         LetterDelayMs = d.LetterDelayMs;
         WordDelayMs = d.WordDelayMs;
         ControlledWriting = d.ControlledWriting;
+        HoverMode = d.HoverMode;
+        PenKeyCode = d.PenKeyCode;
         Shortcuts = new Dictionary<string, string>();
     }
 

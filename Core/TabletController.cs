@@ -14,6 +14,13 @@ public sealed class TabletController
     bool _wasTouching;
     int _activeContact = -1; // çoklu parmak engeli açıkken takip edilen parmak
 
+    // Hassas mod durumu
+    bool _clickDown;     // touchpad'in fiziksel (veya tap) tıkı basılı mı
+    bool _keyDown;       // "çizme tuşu" basılı mı
+    bool _inking;        // şu an hassas modda çiziliyor mu
+    PointF _hoverPoint;  // imlecin son konumu (tuval pikseli)
+    long _lastLiftMs;    // parmağın en son kalktığı an (tap-to-click için)
+
     public TabletController()
     {
         _controlled = new ControlledMapper(Writing);
@@ -132,11 +139,121 @@ public sealed class TabletController
         WritingChanged?.Invoke();
     }
 
+    // ---------------- Hassas mod (imleç önizlemeli) ----------------
+
+    /// <summary>
+    /// Açıkken parmak sadece imleci (renkli nokta) taşır; çizim, touchpad'in fiziksel tıkı ya da
+    /// "çizme tuşu" basılıyken yapılır. Bu modda alan tam eşlenir (kontrollü yazı devre dışı kalır).
+    /// </summary>
+    public bool HoverMode { get; private set; }
+
+    public event Action? HoverChanged;
+
+    bool PenActive => _clickDown || _keyDown;
+
+    public void SetHoverMode(bool on)
+    {
+        if (HoverMode == on) return;
+        Release();
+        HoverMode = on;
+        HoverChanged?.Invoke();
+    }
+
+    public void ToggleHoverMode() => SetHoverMode(!HoverMode);
+
+    /// <summary>Touchpad'in sol tıkı basıldı/bırakıldı (fiziksel tık veya tap-to-click).</summary>
+    public void SetClickDown(bool down)
+    {
+        _clickDown = down;
+        ReevaluatePen();
+    }
+
+    /// <summary>"Çizme tuşu" basıldı/bırakıldı.</summary>
+    public void SetPenKeyDown(bool down)
+    {
+        _keyDown = down;
+        ReevaluatePen();
+    }
+
+    /// <summary>Çizdirme tetikleyicisi değişince çizimi başlatır/bitirir.</summary>
+    void ReevaluatePen()
+    {
+        if (!Enabled || !DrawMode || !HoverMode || Canvas is null) return;
+
+        // Tap-to-click, parmak kalktıktan hemen sonra tık gönderebilir: kısa süre izin ver
+        bool recent = _wasTouching || Environment.TickCount64 - _lastLiftMs < 250;
+
+        if (PenActive && !_inking && recent)
+        {
+            Canvas.PenDown(_hoverPoint);
+            _inking = true;
+        }
+        else if (!PenActive && _inking)
+        {
+            Canvas.PenUp();
+            _inking = false;
+        }
+    }
+
+    void HandleHover(TouchpadSample s)
+    {
+        var canvas = Canvas!;
+        bool lifting = !s.Touching && _wasTouching;
+
+        if (s.Touching)
+        {
+            _hoverPoint = new PointF(
+                (float)((Area.X + s.X * Area.Width) * canvas.Size.Width),
+                (float)((Area.Y + s.Y * Area.Height) * canvas.Size.Height));
+            canvas.SetHover(_hoverPoint);
+
+            if (PenActive)
+            {
+                if (!_inking)
+                {
+                    canvas.PenDown(_hoverPoint);
+                    _inking = true;
+                }
+                else
+                {
+                    canvas.PenMove(_hoverPoint);
+                }
+            }
+            else if (_inking)
+            {
+                canvas.PenUp();
+                _inking = false;
+            }
+        }
+        else if (lifting)
+        {
+            _lastLiftMs = Environment.TickCount64;
+            if (_inking)
+            {
+                canvas.PenUp();
+                _inking = false;
+            }
+            canvas.SetHover(null);
+        }
+
+        _wasTouching = s.Touching;
+        if (BlockMultiTouch && !s.Touching)
+            _activeContact = -1;
+    }
+
     // ---------------- Çalışma ----------------
 
     /// <summary>Yarım kalan çizgiyi bitirir / basılı sol tuşu bırakır ve takip edilen parmağı sıfırlar.</summary>
     public void Release()
     {
+        if (_inking)
+        {
+            Canvas?.PenUp();
+            _inking = false;
+        }
+        Canvas?.SetHover(null);
+        _clickDown = false;
+
         if (_wasTouching)
         {
             if (ControlledWriting) _controlled.EndStroke();
@@ -162,6 +279,13 @@ public sealed class TabletController
             {
                 return;                        // başka parmağın verisi: yok say
             }
+        }
+
+        // Hassas mod: alan tam eşlenir, imleç önizlenir, çizim tık/tuşla yapılır
+        if (HoverMode && DrawMode && Canvas is not null)
+        {
+            HandleHover(s);
+            return;
         }
 
         bool lifting = !s.Touching && _wasTouching;

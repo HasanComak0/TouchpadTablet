@@ -5,11 +5,11 @@ namespace TouchpadTablet.UI;
 
 /// <summary>
 /// Çubuğun altında açılan ayar paneli: kısayollar (tıkla + yeni tuşa bas), genel kısayollar,
-/// kalem/silgi sürgüleri ve kontrollü yazı ayarları.
+/// kalem/silgi sürgüleri, kontrollü yazı, çizim alanı ve hassas mod ayarları.
 /// </summary>
 internal sealed class SettingsPanel : UserControl
 {
-    public const int PanelHeight = 404;
+    public const int PanelHeight = 456;
     const int Pad = 26, Gap = 32, RowH = 36;
     const string DefaultMessage = "Ayarlar açıkken touchpad fare gibi çalışır. Ayarları kapatınca çizime devam edersin.";
 
@@ -19,7 +19,7 @@ internal sealed class SettingsPanel : UserControl
         ShortcutAction.ColorBlue, ShortcutAction.Undo,
         ShortcutAction.ColorRed, ShortcutAction.Redo,
         ShortcutAction.Eraser, ShortcutAction.Clear,
-        ShortcutAction.Whiteboard, ShortcutAction.Controlled,
+        ShortcutAction.Whiteboard, ShortcutAction.Hover,
         ShortcutAction.NewLine, ShortcutAction.Settings
     };
 
@@ -27,7 +27,7 @@ internal sealed class SettingsPanel : UserControl
     {
         ShortcutAction.DrawToggle, ShortcutAction.SelectArea,
         ShortcutAction.ToggleBorder, ShortcutAction.ToggleMultiTouch,
-        ShortcutAction.ToggleBar
+        ShortcutAction.ToggleBar, ShortcutAction.Controlled
     };
 
     sealed class SliderRow
@@ -61,16 +61,19 @@ internal sealed class SettingsPanel : UserControl
     readonly List<Rectangle> _lines = new();
     readonly Label _status;
     readonly BarButton _exit, _reset, _hide;
+    readonly ToggleSwitch _controlledSwitch = new();
+    readonly KeyButton _penKey = new();
 
     public event Action<ShortcutAction>? ShortcutClicked;
+    public event Action? PenKeyClicked;
     public event Action? ResetClicked;
     public event Action? ExitClicked;
     public event Action? HideBarClicked;
 
-    /// <summary>Çizim alanı genişliği sınırı değişti (alan yeniden kırpılmalı).</summary>
+    /// <summary>Çizim alanı genişliği sınırı değişti (alan yeniden boyutlanmalı).</summary>
     public event Action? AreaLimitChanged;
 
-    /// <summary>Bir sürgü bırakıldı (ayarlar kaydedilmeli).</summary>
+    /// <summary>Bir ayar kalıcı hale geldi (kaydedilmeli).</summary>
     public event Action? Committed;
 
     public SettingsPanel(AppSettings settings, DrawingCanvas canvas, TabletController controller, int width)
@@ -94,7 +97,7 @@ internal sealed class SettingsPanel : UserControl
         for (int i = 0; i < DrawOrder.Length; i++)
             AddKeyRow(DrawOrder[i], x1 + (i % 2) * (sub + 22), 46 + (i / 2) * RowH, sub);
 
-        var hint = AddText("Bir tuşa tıkla, sonra yeni tuşa bas. Çizim modu açıkken bu tuşlar diğer uygulamalara gitmez.",
+        var hint = AddText("Bir tuşa tıkla, sonra yeni tuşa bas. Çizim modu açıkken klavyenin tamamı bizde kalır, tuşlar diğer uygulamalara gitmez.",
             x1, 46 + 6 * RowH + 8, Theme.UiFont, Theme.Muted);
         hint.AutoSize = false;
         hint.Size = new Size(w1, 40);
@@ -111,26 +114,49 @@ internal sealed class SettingsPanel : UserControl
         for (int i = 0; i < GeneralOrder.Length; i++)
             AddKeyRow(GeneralOrder[i], x2, generalY + 24 + i * RowH, w2);
 
-        // ---- Sütun 3: kontrollü yazı ----
+        // ---- Sütun 3: kontrollü yazı, çizim alanı, hassas mod ----
         AddHeader("KONTROLLÜ YAZI", x3, 20);
-        AddSliderRow(x3, 46, w3, "Hassasiyet", 15, 100, 1, v => $"%{v}",
+        AddText("Kontrollü yazı", x3, 46 + 9, Theme.UiFont, Theme.Text);
+        _controlledSwitch.Location = new Point(x3 + w3 - _controlledSwitch.Width, 46 + 6);
+        _controlledSwitch.SetCheckedSilently(_ctl.ControlledWriting);
+        _controlledSwitch.CheckedChanged += on =>
+        {
+            _ctl.SetControlledWriting(on);
+            Committed?.Invoke();
+        };
+        Controls.Add(_controlledSwitch);
+        _lines.Add(new Rectangle(x3, 46, w3, RowH - 1));
+
+        AddSliderRow(x3, 46 + RowH, w3, "Hassasiyet", 15, 100, 1, v => $"%{v}",
             () => (int)Math.Round(_ctl.Writing.Scale * 100), v => _ctl.SetWritingScale(v / 100.0));
-        AddSliderRow(x3, 46 + RowH, w3, "Yumuşatma", 0, 95, 5, v => $"%{v}",
+        AddSliderRow(x3, 46 + 2 * RowH, w3, "Yumuşatma", 0, 95, 5, v => $"%{v}",
             () => (int)Math.Round((1 - _ctl.Writing.Smoothing) * 100),
             v => _ctl.Writing.Smoothing = Math.Clamp(1 - v / 100.0, 0.05, 1.0));
-        AddSliderRow(x3, 46 + 2 * RowH, w3, "Harf bekleme", 200, 1500, 50, v => $"{v} ms",
+        AddSliderRow(x3, 46 + 3 * RowH, w3, "Harf bekleme", 200, 1500, 50, v => $"{v} ms",
             () => _ctl.Writing.LetterDelayMs, v => _ctl.Writing.LetterDelayMs = v);
-        AddSliderRow(x3, 46 + 3 * RowH, w3, "Kelime bekleme", 800, 3000, 100, v => $"{v} ms",
+        AddSliderRow(x3, 46 + 4 * RowH, w3, "Kelime bekleme", 800, 3000, 100, v => $"{v} ms",
             () => _ctl.Writing.WordDelayMs, v => _ctl.Writing.WordDelayMs = v);
 
-        AddHeader("ÇİZİM ALANI", x3, 46 + 4 * RowH + 16);
-        AddSliderRow(x3, 46 + 4 * RowH + 40, w3, "Çizim alanı genişliği", 0, 200, 1, v => $"+%{v}",
+        int areaY = 46 + 5 * RowH + 16;
+        AddHeader("ÇİZİM ALANI", x3, areaY);
+        AddSliderRow(x3, areaY + 24, w3, "Çizim alanı genişliği", 0, 200, 1, v => $"+%{v}",
             () => (int)Math.Round((AreaLimits.MaxAreaScale - 1) * 100),
             v =>
             {
                 AreaLimits.MaxAreaScale = 1 + v / 100.0;
                 AreaLimitChanged?.Invoke();
             });
+
+        int hoverY = areaY + 24 + RowH + 16;
+        AddHeader("HASSAS MOD", x3, hoverY);
+        AddText("Çizme tuşu", x3, hoverY + 24 + 9, Theme.UiFont, Theme.Text);
+        _penKey.AnchorRight = x3 + w3;
+        _penKey.Top = hoverY + 24 + 5;
+        _penKey.KeyText = KeyNames.Friendly((Keys)_s.PenKeyCode);
+        _penKey.Click += (_, _) => PenKeyClicked?.Invoke();
+        Controls.Add(_penKey);
+        _lines.Add(new Rectangle(x3, hoverY + 24, w3, RowH - 1));
+        AddText("Bu tuş basılıyken veya fiziksel tıkla çizer.", x3, hoverY + 24 + RowH + 2, Theme.UiFont, Theme.Muted);
 
         // ---- Alt satır: durum yazısı ve düğmeler ----
         int bottomY = PanelHeight - 54;
@@ -180,19 +206,30 @@ internal sealed class SettingsPanel : UserControl
             button.State = KeyButton.KeyState.Normal;
             button.KeyText = _s.Get(action).ToString();
         }
+        _penKey.State = KeyButton.KeyState.Normal;
+        _penKey.KeyText = KeyNames.Friendly((Keys)_s.PenKeyCode);
         LayoutBottom();
     }
 
     public void SyncValues()
     {
         foreach (var row in _rows) row.Sync();
+        _controlledSwitch.SetCheckedSilently(_ctl.ControlledWriting);
     }
 
     /// <summary>Bir kısayol düğmesini "tuşa bas" durumuna alır (null: hepsini normale döndür).</summary>
     public void SetCapturing(ShortcutAction? action)
     {
         foreach (var button in _keys.Values) button.State = KeyButton.KeyState.Normal;
+        _penKey.State = KeyButton.KeyState.Normal;
         if (action is { } a && _keys.TryGetValue(a, out var kb)) kb.State = KeyButton.KeyState.Capturing;
+    }
+
+    /// <summary>"Çizme tuşu" düğmesini "tuşa bas" durumuna alır / normale döndürür.</summary>
+    public void SetPenKeyCapturing(bool capturing)
+    {
+        foreach (var button in _keys.Values) button.State = KeyButton.KeyState.Normal;
+        _penKey.State = capturing ? KeyButton.KeyState.Capturing : KeyButton.KeyState.Normal;
     }
 
     public void FlashError(ShortcutAction action, string message)
