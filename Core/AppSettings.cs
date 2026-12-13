@@ -22,7 +22,7 @@ public sealed class AppSettings
     public bool HoverMode { get; set; }
 
     /// <summary>Hassas modda basılı tutulunca çizdiren tuş (Keys değeri). Varsayılan: Sol Shift.</summary>
-    public int PenKeyCode { get; set; } = (int)Keys.LShiftKey;
+    public int PenKeyCode { get; set; } = (int)Keys.ShiftKey;
 
     /// <summary>Eylem adı → kısayol metni (örn. "Undo" → "Z"). Olmayanlar varsayılanı kullanır.</summary>
     public Dictionary<string, string> Shortcuts { get; set; } = new();
@@ -64,6 +64,7 @@ public sealed class AppSettings
         controller.Writing.WordDelayMs = Math.Clamp(WordDelayMs, 300, 6000);
         controller.SetWritingScale(Scale);
         controller.SetControlledWriting(ControlledWriting);
+        controller.PenKeyCode = PenKeyCode;
         controller.SetHoverMode(HoverMode);
     }
 
@@ -78,6 +79,7 @@ public sealed class AppSettings
         WordDelayMs = controller.Writing.WordDelayMs;
         ControlledWriting = controller.ControlledWriting;
         HoverMode = controller.HoverMode;
+        PenKeyCode = controller.PenKeyCode;
     }
 
     public void ResetToDefaults()

@@ -27,7 +27,6 @@ public sealed class MainForm : Form
     readonly NotifyIcon _tray;
 
     HotkeyManager? _hotkeys;
-    KeyboardGuard? _guard;
     KeyCapture? _capture;
     bool _panelOpen;
     bool _showBorder = true;
@@ -143,12 +142,14 @@ public sealed class MainForm : Form
             MessageBox.Show("Raw Input kaydı başarısız.");
         _reader.DetectDevices(); // touchpad boyutunu parmak değmeden öğren
 
+        if (_reader.PrimaryPad is null)
+            _tray.ShowBalloonTip(8000, "Touchpad Tablet",
+                "Precision Touchpad bulunamadı. Bu uygulama sadece Windows Precision Touchpad ile çalışır " +
+                "(Ayarlar > Bluetooth ve cihazlar > Dokunmatik yüzey).", ToolTipIcon.Warning);
+
         _hotkeys = new HotkeyManager(Handle, _settings);
         _hotkeys.Triggered += OnAction;
         _hotkeys.Apply();
-        _guard = new KeyboardGuard(_settings);
-        _guard.Triggered += OnAction;
-        _guard.PenKeyChanged += down => _controller.SetPenKeyDown(down); // çizme tuşu
         if (_hotkeys.Failures.Count > 0)
             MessageBox.Show("Bazı kısayollar kaydedilemedi (başka bir program kullanıyor olabilir). Ayarlardan değiştirebilirsin.");
 
@@ -168,7 +169,6 @@ public sealed class MainForm : Form
         SaveSettings();
         _controller.SetEnabled(false);
         _controller.SetDrawMode(false);
-        _guard?.Dispose();
         _hotkeys?.Dispose();
         _blocker.Dispose();
         _tray.Visible = false;
@@ -245,7 +245,7 @@ public sealed class MainForm : Form
         {
             _controller.SetDrawMode(true);
             _overlay.ShowOverlay();
-            _guard?.Start(); // klavye artık sadece bizde: atanmamış tuşlar da diğer uygulamalara gitmez
+            _hotkeys?.SetDrawKeysActive(true); // tek tuşlu kısayollar sadece çizim modunda kayıtlı
             ApplyCapture();
             UpdateBarVisibility();
             if (Visible) BringToFront();
@@ -255,7 +255,7 @@ public sealed class MainForm : Form
             CancelCapture();
             _controller.SetEnabled(false);      // önce yarım kalan çizgiyi bitir
             _controller.SetDrawMode(false);
-            _guard?.Stop(); // klavye tekrar serbest
+            _hotkeys?.SetDrawKeysActive(false); // tuşlar tekrar tamamen serbest
             _overlay.Hide();                    // çizimler silinmez, sadece gizlenir
             UpdateBarVisibility();
         }
@@ -282,16 +282,31 @@ public sealed class MainForm : Form
         }
 
         _panelOpen = open;
-        _panel.Visible = open;
-        Height = open ? PanelTop + SettingsPanel.PanelHeight : Theme.BarHeight;
-        UpdateRegion();
 
+        // İçeriği pencere büyümeden önce hazırla
         if (open)
         {
             _panel.RefreshShortcuts();
             _panel.SyncValues();
-            ShowHotkeyFailures();
         }
+
+        // Çubuk bir an titremesin diye: önce son şekil (bölge), sonra boyut, en son panelin görünürlüğü
+        SuspendLayout();
+        if (open)
+        {
+            UpdateRegion();
+            Height = PanelTop + SettingsPanel.PanelHeight;
+            _panel.Visible = true;
+        }
+        else
+        {
+            _panel.Visible = false;
+            Height = Theme.BarHeight;
+            UpdateRegion();
+        }
+        ResumeLayout(true);
+
+        if (open) ShowHotkeyFailures();
 
         ApplyCapture(); // panel açıkken touchpad fare gibi çalışır
         UpdateBorder();
@@ -362,7 +377,6 @@ public sealed class MainForm : Form
         _settings.ApplyTo(_canvas, _controller);
         _settings.Save();
         _hotkeys?.Apply();
-        if (_guard is not null) _guard.PenKeyCode = _settings.PenKeyCode;
         _panel.RefreshShortcuts();
         _panel.SyncValues();
         RefreshUi();
@@ -381,27 +395,42 @@ public sealed class MainForm : Form
         capture.Captured += sc =>
         {
             _capture = null;
+            ResumeHotkeys();
             TryAssign(action, sc);
         };
         capture.Cancelled += () =>
         {
             _capture = null;
+            ResumeHotkeys();
             _panel.SetCapturing(null);
             _panel.ShowDefaultMessage();
         };
 
+        SuspendHotkeys(); // yakalanacak tuş kısayol olarak yutulmasın
         if (!capture.Start())
         {
+            ResumeHotkeys();
             _panel.FlashError(action, "Tuş yakalama başlatılamadı.");
             return;
         }
         _capture = capture;
     }
 
+    void SuspendHotkeys()
+    {
+        if (_hotkeys is not null) _hotkeys.Suspended = true;
+    }
+
+    void ResumeHotkeys()
+    {
+        if (_hotkeys is not null) _hotkeys.Suspended = false;
+    }
+
     void CancelCapture()
     {
         _capture?.Dispose();
         _capture = null;
+        ResumeHotkeys();
         _panel.SetCapturing(null);
     }
 
@@ -441,17 +470,21 @@ public sealed class MainForm : Form
         capture.KeyCaptured += key =>
         {
             _capture = null;
+            ResumeHotkeys();
             ApplyPenKey(key);
         };
         capture.Cancelled += () =>
         {
             _capture = null;
+            ResumeHotkeys();
             _panel.SetPenKeyCapturing(false);
             _panel.ShowDefaultMessage();
         };
 
+        SuspendHotkeys();
         if (!capture.Start())
         {
+            ResumeHotkeys();
             _panel.SetPenKeyCapturing(false);
             _panel.ShowMessage("Tuş yakalama başlatılamadı.", true);
             return;
@@ -475,7 +508,7 @@ public sealed class MainForm : Form
 
         _settings.PenKeyCode = (int)key;
         _settings.Save();
-        if (_guard is not null) _guard.PenKeyCode = (int)key;
+        _controller.PenKeyCode = (int)key;
         _panel.SetPenKeyCapturing(false);
         _panel.RefreshShortcuts();
         ShowHotkeyFailures(); // varsayılan mesajı geri getirir
@@ -501,10 +534,6 @@ public sealed class MainForm : Form
         if (_selectingArea) return; // zaten seçim ekranı açık
         _selectingArea = true;
 
-        // Esc ile seçimi iptal edebilmek için klavye koruması seçim sırasında kapalı
-        bool guardWasActive = _guard?.Active ?? false;
-        _guard?.Stop();
-
         try
         {
             CancelCapture();
@@ -528,7 +557,6 @@ public sealed class MainForm : Form
         finally
         {
             _selectingArea = false;
-            if (guardWasActive && _controller.DrawMode) _guard?.Start();
         }
 
         UpdateBorder();
@@ -574,7 +602,7 @@ public sealed class MainForm : Form
             if (!_border.Visible)
             {
                 _border.Show();
-                if (_controller.DrawMode && Visible) BringToFront(); // çubuk her zaman en üstte
+                if (Visible) BringToFront(); // çubuk her zaman çerçevenin üstünde kalsın (çizim kapalıyken de)
             }
         }
         else if (_border.Visible)

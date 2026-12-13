@@ -21,10 +21,25 @@ public sealed class TabletController
     PointF _hoverPoint;  // imlecin son konumu (tuval pikseli)
     long _lastLiftMs;    // parmağın en son kalktığı an (tap-to-click için)
 
+    // Çizme tuşu: klavye kancası yok. Hassas modda parmak değerken sadece bu tek tuşun durumu yoklanır.
+    readonly System.Windows.Forms.Timer _penPoll = new() { Interval = 20 };
+
     public TabletController()
     {
         _controlled = new ControlledMapper(Writing);
+        _penPoll.Tick += (_, _) =>
+        {
+            bool down = IsPenKeyDown();
+            if (down == _keyDown) return;
+            _keyDown = down;
+            ReevaluatePen();
+        };
     }
+
+    /// <summary>Hassas modda basılı tutulunca çizdiren tuşun sanal tuş kodu (Keys değeri).</summary>
+    public int PenKeyCode { get; set; }
+
+    bool IsPenKeyDown() => PenKeyCode != 0 && TouchpadTablet.Native.KeyboardNative.IsDown(PenKeyCode);
 
     public bool Enabled { get; private set; }
     public DrawingArea Area { get; private set; } = DrawingArea.Default;
@@ -207,6 +222,9 @@ public sealed class TabletController
                 (float)((Area.Y + s.Y * Area.Height) * canvas.Size.Height));
             canvas.SetHover(_hoverPoint);
 
+            _keyDown = IsPenKeyDown();
+            if (!_penPoll.Enabled) _penPoll.Start();
+
             if (PenActive)
             {
                 if (!_inking)
@@ -227,6 +245,8 @@ public sealed class TabletController
         }
         else if (lifting)
         {
+            _penPoll.Stop();
+            _keyDown = false;
             _lastLiftMs = Environment.TickCount64;
             if (_inking)
             {
@@ -253,6 +273,8 @@ public sealed class TabletController
         }
         Canvas?.SetHover(null);
         _clickDown = false;
+        _penPoll.Stop();
+        _keyDown = false;
 
         if (_wasTouching)
         {

@@ -97,7 +97,7 @@ internal sealed class SettingsPanel : UserControl
         for (int i = 0; i < DrawOrder.Length; i++)
             AddKeyRow(DrawOrder[i], x1 + (i % 2) * (sub + 22), 46 + (i / 2) * RowH, sub);
 
-        var hint = AddText("Bir tuşa tıkla, sonra yeni tuşa bas. Çizim modu açıkken klavyenin tamamı bizde kalır, tuşlar diğer uygulamalara gitmez.",
+        var hint = AddText("Bir tuşa tıkla, sonra yeni tuşa bas. Çizim modu açıkken bu tuşlar diğer uygulamalara gitmez, atanmamış tuşlar normal çalışır.",
             x1, 46 + 6 * RowH + 8, Theme.UiFont, Theme.Muted);
         hint.AutoSize = false;
         hint.Size = new Size(w1, 40);
