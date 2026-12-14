@@ -16,6 +16,7 @@ public enum ShortcutAction
     ColorRed,
     Eraser,
     LineMode,
+    Marker,
     Undo,
     Redo,
     Clear,
@@ -23,6 +24,7 @@ public enum ShortcutAction
     Hover,
     Controlled,
     NewLine,
+    SavePng,
     Settings
 }
 
@@ -45,6 +47,7 @@ public static class ShortcutCatalog
         new(ShortcutAction.ColorRed, "Kırmızı", false, new Shortcut(Keys.D3)),
         new(ShortcutAction.Eraser, "Silgi", false, new Shortcut(Keys.E)),
         new(ShortcutAction.LineMode, "Düz çizgi", false, new Shortcut(Keys.L)),
+        new(ShortcutAction.Marker, "Marker", false, new Shortcut(Keys.M)),
         new(ShortcutAction.Undo, "Geri al", false, new Shortcut(Keys.Z)),
         new(ShortcutAction.Redo, "İleri al", false, new Shortcut(Keys.Y)),
         new(ShortcutAction.Clear, "Temizle", false, new Shortcut(Keys.T)),
@@ -52,6 +55,7 @@ public static class ShortcutCatalog
         new(ShortcutAction.Hover, "Hassas mod", false, new Shortcut(Keys.H)),
         new(ShortcutAction.Controlled, "Kontrollü yazı", true, CtrlAlt(Keys.M)),
         new(ShortcutAction.NewLine, "Yeni satır", false, new Shortcut(Keys.N)),
+        new(ShortcutAction.SavePng, "Ekranı PNG kaydet", false, new Shortcut(Keys.P)),
         new(ShortcutAction.Settings, "Ayarlar", false, new Shortcut(Keys.S)),
     };
 

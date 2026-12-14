@@ -14,5 +14,8 @@ public sealed class Stroke
     public StrokeKind Kind { get; init; }
     public Color Color { get; init; }
     public float Width { get; init; }
+
+    /// <summary>Marker (yarı saydam fosforlu kalem) mi? Altındaki yazı görünür kalır.</summary>
+    public bool Marker { get; init; }
     public List<PointF> Points { get; } = new();
 }

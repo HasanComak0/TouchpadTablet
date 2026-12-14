@@ -65,6 +65,15 @@ public sealed class DrawingCanvas : IDisposable
     public bool LineMode { get; private set; }
     public bool EraserMode { get; private set; }
 
+    /// <summary>Marker modu: seçili renk yarı saydam ve daha kalın çizilir, altındaki yazı görünür kalır.</summary>
+    public bool MarkerMode { get; private set; }
+
+    /// <summary>Marker genişliği (kalem kalınlığına bağlı).</summary>
+    public int MarkerWidth => Thickness * 3 + 8;
+
+    /// <summary>Marker'ın sabit opaklığı (0-255, yaklaşık %40).</summary>
+    const int MarkerAlpha = 100;
+
     /// <summary>Açıksa çizimin arkasına opak beyaz zemin konur.</summary>
     public bool Whiteboard { get; private set; }
 
@@ -118,6 +127,14 @@ public sealed class DrawingCanvas : IDisposable
         ToolChanged?.Invoke();
     }
 
+    public void ToggleMarker()
+    {
+        MarkerMode = !MarkerMode;
+        if (MarkerMode) EraserMode = false;
+        RefreshHover();
+        ToolChanged?.Invoke();
+    }
+
     public void ToggleEraser()
     {
         EraserMode = !EraserMode;
@@ -138,15 +155,16 @@ public sealed class DrawingCanvas : IDisposable
     public void PenDown(PointF p)
     {
         var kind = EraserMode ? StrokeKind.Erase : LineMode ? StrokeKind.Line : StrokeKind.Freehand;
-        float width = EraserMode ? EraserWidth : Thickness;
+        bool marker = MarkerMode && !EraserMode;
+        float width = EraserMode ? EraserWidth : marker ? MarkerWidth : Thickness;
 
-        _current = new Stroke { Kind = kind, Color = CurrentColor.Color, Width = width };
+        _current = new Stroke { Kind = kind, Color = CurrentColor.Color, Width = width, Marker = marker };
         _current.Points.Add(p);
 
         _currentPen?.Dispose();
         _currentPen = null;
 
-        if (kind != StrokeKind.Line)
+        if (kind != StrokeKind.Line && !marker)
         {
             _currentPen = CreatePen(kind, _current.Color, width);
 
@@ -156,6 +174,10 @@ public sealed class DrawingCanvas : IDisposable
             float r = width / 2f;
             _cg.FillEllipse(brush, p.X - r, p.Y - r, width, width);
             AddDirty(SegBounds(p, p, width));
+        }
+        else if (marker)
+        {
+            AddDirty(SegBounds(p, p, width)); // önizleme PaintRegion'da çizilir
         }
 
         UpdateTransient();
@@ -180,10 +202,18 @@ public sealed class DrawingCanvas : IDisposable
             if (dx * dx + dy * dy < 0.5f) return; // çok yakın noktaları atla
             pts.Add(p);
 
-            // Sadece yeni parçayı kalıcı bitmap'e çiz
-            SetModes(_cg, _current.Kind == StrokeKind.Erase);
-            _cg.DrawLine(_currentPen!, last, p);
-            AddDirty(SegBounds(last, p, _current.Width));
+            if (_current.Marker)
+            {
+                // Marker: parçalar üst üste binince koyulaşmasın diye çizgi tek seferde, önizlemede çizilir
+                AddDirty(SegBounds(last, p, _current.Width));
+            }
+            else
+            {
+                // Sadece yeni parçayı kalıcı bitmap'e çiz
+                SetModes(_cg, _current.Kind == StrokeKind.Erase);
+                _cg.DrawLine(_currentPen!, last, p);
+                AddDirty(SegBounds(last, p, _current.Width));
+            }
         }
 
         UpdateTransient();
@@ -194,11 +224,11 @@ public sealed class DrawingCanvas : IDisposable
     {
         if (_current is null) return;
 
-        if (_current.Kind == StrokeKind.Line)
+        if (_current.Kind == StrokeKind.Line || _current.Marker)
         {
-            // Düz çizgi şimdi kalıcı hale gelir
+            // Düz çizgi ve marker şimdi kalıcı hale gelir
             DrawStroke(_cg, _current);
-            AddDirty(SegBounds(_current.Points[0], _current.Points[^1], _current.Width));
+            AddDirty(StrokeBounds(_current));
         }
 
         _strokes.Add(_current);
@@ -217,7 +247,8 @@ public sealed class DrawingCanvas : IDisposable
     {
         if (_current is not null)
         {
-            bool alreadyOnBitmap = _current.Kind != StrokeKind.Line;
+            bool alreadyOnBitmap = _current.Kind != StrokeKind.Line && !_current.Marker;
+            AddDirty(StrokeBounds(_current));
             _current = null;
             _currentPen?.Dispose();
             _currentPen = null;
@@ -329,7 +360,9 @@ public sealed class DrawingCanvas : IDisposable
         g.PixelOffsetMode = PixelOffsetMode.Default;
         g.SetClip(region);
 
-        if (_current is { Kind: StrokeKind.Line } line)
+        if (_current is { Marker: true } marker)
+            DrawStroke(g, marker);
+        else if (_current is { Kind: StrokeKind.Line } line)
             DrawStroke(g, line);
         else if (_current is { Kind: StrokeKind.Erase } erasing)
             DrawEraserCursor(g, erasing);
@@ -419,11 +452,23 @@ public sealed class DrawingCanvas : IDisposable
 
         if (_hover is { } h)
         {
-            float d = EraserMode ? EraserWidth : Math.Max(Thickness, 5);
+            float d = EraserMode ? EraserWidth : MarkerMode ? MarkerWidth : Math.Max(Thickness, 5);
             var hb = SegBounds(h, h, d + 4);
             result = result.IsEmpty ? hb : Rectangle.Union(result, hb);
         }
         return result;
+    }
+
+    /// <summary>Bir çizginin tüm noktalarını kapsayan dikdörtgen.</summary>
+    static Rectangle StrokeBounds(Stroke s)
+    {
+        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+        foreach (var p in s.Points)
+        {
+            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+        }
+        return SegBounds(new PointF(minX, minY), new PointF(maxX, maxY), s.Width);
     }
 
     static Rectangle SegBounds(PointF a, PointF b, float width)
@@ -483,8 +528,8 @@ public sealed class DrawingCanvas : IDisposable
         g.CompositingMode = CompositingMode.SourceOver;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        float d = Math.Max(Thickness, 5); // çok ince kalemde de görünsün
-        using var fill = new SolidBrush(CurrentColor.Color);
+        float d = MarkerMode ? MarkerWidth : Math.Max(Thickness, 5); // çok ince kalemde de görünsün
+        using var fill = new SolidBrush(MarkerMode ? Color.FromArgb(MarkerAlpha, CurrentColor.Color) : CurrentColor.Color);
         using var halo = new Pen(Color.FromArgb(170, 255, 255, 255), 1.5f);
         g.FillEllipse(fill, p.X - d / 2, p.Y - d / 2, d, d);
         g.DrawEllipse(halo, p.X - d / 2 - 0.75f, p.Y - d / 2 - 0.75f, d + 1.5f, d + 1.5f);
@@ -502,7 +547,8 @@ public sealed class DrawingCanvas : IDisposable
 
         bool erase = s.Kind == StrokeKind.Erase;
         SetModes(g, erase);
-        Color color = erase ? Color.FromArgb(0, 0, 0, 0) : s.Color;
+        Color color = erase ? Color.FromArgb(0, 0, 0, 0)
+            : s.Marker ? Color.FromArgb(MarkerAlpha, s.Color) : s.Color;
 
         if (s.Points.Count == 1)
         {

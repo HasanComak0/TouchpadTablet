@@ -1,3 +1,4 @@
+using System.Drawing.Imaging;
 using TouchpadTablet.Core;
 using Shortcut = TouchpadTablet.Core.Shortcut; // System.Windows.Forms.Shortcut ile karışmasın
 using TouchpadTablet.Ink;
@@ -32,6 +33,7 @@ public sealed class MainForm : Form
     bool _showBorder = true;
     bool _barVisible = true;
     bool _selectingArea; // alan seçimi sürerken ikinci bir seçim açılmasın
+    bool _savingShot;    // ekran görüntüsü alınırken ikincisi başlamasın
     bool _shown;
 
     public MainForm()
@@ -105,6 +107,7 @@ public sealed class MainForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add("Çubuğu göster/gizle", null, (_, _) => ToggleBarVisible());
         menu.Items.Add("Çizim modunu aç/kapat", null, (_, _) => SetDrawMode(!_controller.DrawMode));
+        menu.Items.Add("Ekranı PNG olarak kaydet", null, (_, _) => SaveScreenshot());
         menu.Items.Add("Çıkış", null, (_, _) => Close());
         _tray = new NotifyIcon
         {
@@ -215,6 +218,8 @@ public sealed class MainForm : Form
             case ShortcutAction.ColorRed: _canvas.SelectColor(2); break;
             case ShortcutAction.Eraser: _canvas.ToggleEraser(); break;
             case ShortcutAction.LineMode: _canvas.ToggleLineMode(); break;
+            case ShortcutAction.Marker: _canvas.ToggleMarker(); break;
+            case ShortcutAction.SavePng: SaveScreenshot(); break;
             case ShortcutAction.Undo: _canvas.Undo(); break;
             case ShortcutAction.Redo: _canvas.Redo(); break;
             case ShortcutAction.Clear: _canvas.ClearAll(); break;
@@ -525,6 +530,60 @@ public sealed class MainForm : Form
         }
         var names = string.Join(", ", failures.Select(a => $"{ShortcutCatalog.Get(a).Label} ({_settings.Get(a)})"));
         _panel.ShowMessage("Kaydedilemeyen kısayol (başka program kullanıyor olabilir): " + names, true);
+    }
+
+    // ---------------- Ekran görüntüsü ----------------
+
+    /// <summary>
+    /// Ekranı (çizimler dahil) PNG olarak Resimler/TouchpadTablet klasörüne kaydeder.
+    /// Çubuk ve çerçeve görüntüde görünmesin diye kısa süre gizlenir.
+    /// </summary>
+    async void SaveScreenshot()
+    {
+        if (_savingShot) return;
+        _savingShot = true;
+
+        bool barWasVisible = Visible;
+        bool borderWasVisible = _border.Visible;
+        try
+        {
+            if (barWasVisible) Hide();
+            if (borderWasVisible) _border.Hide();
+            await Task.Delay(150); // Windows'un ekranı yenilemesi için kısa bekleme
+
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "TouchpadTablet");
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, $"TouchpadTablet-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+
+            var bounds = Screen.PrimaryScreen!.Bounds;
+            using (var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    // CaptureBlt: şeffaf (layered) çizim katmanımızı da yakalamak için gerekli
+                    g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size,
+                        CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+                }
+                bmp.Save(path, ImageFormat.Png);
+            }
+
+            _tray.ShowBalloonTip(3000, "Touchpad Tablet", "Ekran kaydedildi: " + path, ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            _tray.ShowBalloonTip(5000, "Touchpad Tablet", "Kaydedilemedi: " + ex.Message, ToolTipIcon.Error);
+        }
+        finally
+        {
+            if (borderWasVisible) _border.Show();
+            if (barWasVisible)
+            {
+                Show();
+                BringToFront();
+            }
+            _savingShot = false;
+        }
     }
 
     // ---------------- Alan ----------------

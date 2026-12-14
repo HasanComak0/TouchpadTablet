@@ -15,6 +15,7 @@ internal sealed class TopBar : UserControl
     readonly Label _penLabel, _eraserLabel, _penValue, _eraserValue;
     readonly Slider _pen, _eraser;
     readonly BarButton _line = new() { Text = "Çizgi" };
+    readonly BarButton _marker = new() { Text = "Marker" };
     readonly BarButton _eraserBtn = new() { Text = "Silgi" };
     readonly BarButton _undo = new() { Text = "Geri" };
     readonly BarButton _redo = new() { Text = "İleri" };
@@ -63,6 +64,7 @@ internal sealed class TopBar : UserControl
         _eraser.DragCompleted += () => Committed?.Invoke();
 
         _line.Click += (_, _) => _canvas.ToggleLineMode();
+        _marker.Click += (_, _) => _canvas.ToggleMarker();
         _eraserBtn.Click += (_, _) => _canvas.ToggleEraser();
         _undo.Click += (_, _) => _canvas.Undo();
         _redo.Click += (_, _) => _canvas.Redo();
@@ -80,7 +82,7 @@ internal sealed class TopBar : UserControl
         Controls.AddRange(new Control[]
         {
             _penLabel, _pen, _penValue, _eraserLabel, _eraser, _eraserValue,
-            _line, _eraserBtn, _undo, _redo, _clear, _board, _hover, _settings
+            _line, _marker, _eraserBtn, _undo, _redo, _clear, _board, _hover, _settings
         });
 
         RefreshState(false, false);
@@ -129,6 +131,8 @@ internal sealed class TopBar : UserControl
 
         _line.Active = _canvas.LineMode;
         _line.KeyHint = Hint(ShortcutAction.LineMode);
+        _marker.Active = _canvas.MarkerMode;
+        _marker.KeyHint = Hint(ShortcutAction.Marker);
         _eraserBtn.Active = _canvas.EraserMode;
         _eraserBtn.KeyHint = Hint(ShortcutAction.Eraser);
         _undo.Dimmed = _canvas.StrokeCount == 0;
@@ -151,14 +155,14 @@ internal sealed class TopBar : UserControl
 
     void LayoutItems()
     {
-        var buttons = new[] { _line, _eraserBtn, _undo, _redo, _clear, _board, _hover };
+        var buttons = new[] { _line, _marker, _eraserBtn, _undo, _redo, _clear, _board, _hover };
 
         // Sürgüler dışındaki her şeyin kapladığı genişlik
         int FixedWidth(bool labels) =>
             12 + _badge.Width + 12 + _swatches.Sum(sw => sw.Width) + 10
             + (labels ? _penLabel.Width + 6 + _eraserLabel.Width + 6 : 0)
             + 4 + _penValue.Width + 12 + 4 + _eraserValue.Width + 12
-            + buttons.Sum(btn => btn.Width) + 6 * (buttons.Length - 1);
+            + buttons.Sum(btn => btn.Width) + 4 * (buttons.Length - 1);
 
         // Sağdaki Ayarlar düğmesiyle çakışmasın
         int reserved = 12 + _settings.Width + 14;
@@ -183,7 +187,7 @@ internal sealed class TopBar : UserControl
         Place(_eraser, ref x, 4);
         Place(_eraserValue, ref x, 12);
         foreach (var btn in buttons)
-            Place(btn, ref x, 6);
+            Place(btn, ref x, 4);
 
         _settings.Left = Width - 12 - _settings.Width;
         _settings.Top = (Height - _settings.Height) / 2;

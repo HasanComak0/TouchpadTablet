@@ -16,11 +16,12 @@ internal sealed class SettingsPanel : UserControl
     static readonly ShortcutAction[] DrawOrder =
     {
         ShortcutAction.ColorBlack, ShortcutAction.LineMode,
-        ShortcutAction.ColorBlue, ShortcutAction.Undo,
-        ShortcutAction.ColorRed, ShortcutAction.Redo,
-        ShortcutAction.Eraser, ShortcutAction.Clear,
-        ShortcutAction.Whiteboard, ShortcutAction.Hover,
-        ShortcutAction.NewLine, ShortcutAction.Settings
+        ShortcutAction.ColorBlue, ShortcutAction.Marker,
+        ShortcutAction.ColorRed, ShortcutAction.Eraser,
+        ShortcutAction.Undo, ShortcutAction.Redo,
+        ShortcutAction.Clear, ShortcutAction.Whiteboard,
+        ShortcutAction.Hover, ShortcutAction.NewLine,
+        ShortcutAction.SavePng, ShortcutAction.Settings
     };
 
     static readonly ShortcutAction[] GeneralOrder =
@@ -98,7 +99,7 @@ internal sealed class SettingsPanel : UserControl
             AddKeyRow(DrawOrder[i], x1 + (i % 2) * (sub + 22), 46 + (i / 2) * RowH, sub);
 
         var hint = AddText("Bir tuşa tıkla, sonra yeni tuşa bas. Çizim modu açıkken bu tuşlar diğer uygulamalara gitmez, atanmamış tuşlar normal çalışır.",
-            x1, 46 + 6 * RowH + 8, Theme.UiFont, Theme.Muted);
+            x1, 46 + 7 * RowH + 8, Theme.UiFont, Theme.Muted);
         hint.AutoSize = false;
         hint.Size = new Size(w1, 40);
 
