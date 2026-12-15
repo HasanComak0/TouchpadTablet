@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using TouchpadTablet.Ink;
 
 namespace TouchpadTablet.Core;
@@ -23,6 +24,17 @@ public sealed class AppSettings
 
     /// <summary>Hassas modda basılı tutulunca çizdiren tuş (Keys değeri). Varsayılan: Sol Shift.</summary>
     public int PenKeyCode { get; set; } = (int)Keys.ShiftKey;
+
+    /// <summary>Ekran görüntülerinin kaydedileceği klasör. Boşsa varsayılan klasör kullanılır.</summary>
+    public string ScreenshotFolder { get; set; } = "";
+
+    /// <summary>Varsayılan klasör: Resimler/TouchpadTablet.</summary>
+    public static string DefaultScreenshotFolder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "TouchpadTablet");
+
+    [JsonIgnore]
+    public string EffectiveScreenshotFolder =>
+        string.IsNullOrWhiteSpace(ScreenshotFolder) ? DefaultScreenshotFolder : ScreenshotFolder;
 
     /// <summary>Eylem adı → kısayol metni (örn. "Undo" → "Z"). Olmayanlar varsayılanı kullanır.</summary>
     public Dictionary<string, string> Shortcuts { get; set; } = new();
@@ -95,6 +107,7 @@ public sealed class AppSettings
         ControlledWriting = d.ControlledWriting;
         HoverMode = d.HoverMode;
         PenKeyCode = d.PenKeyCode;
+        ScreenshotFolder = d.ScreenshotFolder;
         Shortcuts = new Dictionary<string, string>();
     }
 

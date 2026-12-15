@@ -15,7 +15,7 @@ dotnet run
 ## Kullanım
 - Ekranın üstünde bir **çubuk** görünür. `Ctrl+Alt+D` ile **çizim modunu** aç/kapat.
 - `Ctrl+Alt+A` ile yazı yazacağın alanı seç (en büyük alan touchpad boyutunun 1,2 katıdır).
-- Çizim modundayken tek tuşlar çalışır: `1 2 3` renk, `E` silgi, `L` düz çizgi, `M` marker (yarı saydam fosforlu kalem), `P` ekranı PNG kaydet (Resimler/TouchpadTablet), `Z` geri al, `Y` ileri al,
+- Çizim modundayken tek tuşlar çalışır: `1 2 3` renk, `E` silgi, `L` düz çizgi, `M` marker (yarı saydam fosforlu kalem), `P` ekranı PNG kaydet (klasörü Ayarlar'dan seçilir, varsayılan Resimler/TouchpadTablet), `Z` geri al, `Y` ileri al,
   `T` temizle (geri alınabilir), `G` beyaz tahta, `H` hassas mod, `N` yeni satır, `S` ayarlar. Bu tuşlar çizim modu açıkken diğer uygulamalara gitmez, kapatınca serbest kalır. Atanmamış tuşlar her zaman normal çalışır. Uygulama klavyeyi dinlemez (sistem genelinde klavye kancası yoktur).
 - **Hassas mod** (`H` veya çubuktaki Hassas düğmesi): parmağın değdiği yerde seçili renkte, kalem boyutunda bir nokta görünür ama çizmez.
   Çizmek için touchpad'in fiziksel tıkına bas (veya tap) ya da **çizme tuşunu** (varsayılan Sol Shift) basılı tut. Böylece nereye çizeceğini görerek basarsın.

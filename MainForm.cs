@@ -3,6 +3,7 @@ using TouchpadTablet.Core;
 using Shortcut = TouchpadTablet.Core.Shortcut; // System.Windows.Forms.Shortcut ile karışmasın
 using TouchpadTablet.Ink;
 using TouchpadTablet.Input;
+using TouchpadTablet.Native;
 using TouchpadTablet.UI;
 using static TouchpadTablet.Native.NativeMethods;
 
@@ -101,6 +102,13 @@ public sealed class MainForm : Form
         _panel.ResetClicked += ResetAll;
         _panel.ExitClicked += Close;
         _panel.HideBarClicked += ToggleBarVisible;
+        _panel.ChooseFolderClicked += ChooseScreenshotFolder;
+        _panel.ResetFolderClicked += () =>
+        {
+            _settings.ScreenshotFolder = "";
+            _settings.Save();
+            _panel.RefreshFolder();
+        };
         _panel.AreaLimitChanged += OnAreaLimitChanged;
 
         // ---- Sistem tepsisi ----
@@ -535,8 +543,8 @@ public sealed class MainForm : Form
     // ---------------- Ekran görüntüsü ----------------
 
     /// <summary>
-    /// Ekranı (çizimler dahil) PNG olarak Resimler/TouchpadTablet klasörüne kaydeder.
-    /// Çubuk ve çerçeve görüntüde görünmesin diye kısa süre gizlenir.
+    /// Ekranı (çizimler dahil) PNG olarak ayarlardaki klasöre kaydeder (varsayılan: Resimler/TouchpadTablet).
+    /// Çubuk ve çerçeve görüntüde görünmesin diye kısa süre gizlenir. Sonuç ekranın altında bildirimle gösterilir.
     /// </summary>
     async void SaveScreenshot()
     {
@@ -545,34 +553,27 @@ public sealed class MainForm : Form
 
         bool barWasVisible = Visible;
         bool borderWasVisible = _border.Visible;
+        string message;
+        bool failed = false;
         try
         {
             if (barWasVisible) Hide();
             if (borderWasVisible) _border.Hide();
             await Task.Delay(150); // Windows'un ekranı yenilemesi için kısa bekleme
 
-            string dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "TouchpadTablet");
+            string dir = _settings.EffectiveScreenshotFolder;
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, $"TouchpadTablet-{DateTime.Now:yyyyMMdd-HHmmss}.png");
 
-            var bounds = Screen.PrimaryScreen!.Bounds;
-            using (var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb))
-            {
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    // CaptureBlt: şeffaf (layered) çizim katmanımızı da yakalamak için gerekli
-                    g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size,
-                        CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
-                }
+            using (var bmp = ScreenCapture.Capture(Screen.PrimaryScreen!.Bounds))
                 bmp.Save(path, ImageFormat.Png);
-            }
 
-            _tray.ShowBalloonTip(3000, "Touchpad Tablet", "Ekran kaydedildi: " + path, ToolTipIcon.Info);
+            message = "Ekran kaydedildi:\n" + path;
         }
         catch (Exception ex)
         {
-            _tray.ShowBalloonTip(5000, "Touchpad Tablet", "Kaydedilemedi: " + ex.Message, ToolTipIcon.Error);
+            failed = true;
+            message = "Ekran kaydedilemedi:\n" + ex.Message;
         }
         finally
         {
@@ -584,6 +585,39 @@ public sealed class MainForm : Form
             }
             _savingShot = false;
         }
+
+        ToastForm.ShowToast(message, failed);
+    }
+
+    /// <summary>Ekran görüntüsü klasörünü seçtirir ve ayarlara kaydeder.</summary>
+    void ChooseScreenshotFolder()
+    {
+        SuspendHotkeys(); // klasör penceresinde yazarken tuşlar yutulmasın
+        try
+        {
+            string current = _settings.EffectiveScreenshotFolder;
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "Ekran görüntülerinin kaydedileceği klasörü seç",
+                UseDescriptionForTitle = true,
+                ShowNewFolderButton = true,
+                InitialDirectory = Directory.Exists(current)
+                    ? current
+                    : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)
+            };
+
+            // Sahip pencere en üstte olduğundan seçim penceresi de çizim katmanının üstünde açılır
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                _settings.ScreenshotFolder = dialog.SelectedPath;
+                _settings.Save();
+            }
+        }
+        finally
+        {
+            ResumeHotkeys();
+        }
+        _panel.RefreshFolder();
     }
 
     // ---------------- Alan ----------------

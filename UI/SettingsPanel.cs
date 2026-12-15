@@ -9,7 +9,7 @@ namespace TouchpadTablet.UI;
 /// </summary>
 internal sealed class SettingsPanel : UserControl
 {
-    public const int PanelHeight = 456;
+    public const int PanelHeight = 496;
     const int Pad = 26, Gap = 32, RowH = 36;
     const string DefaultMessage = "Ayarlar açıkken touchpad fare gibi çalışır. Ayarları kapatınca çizime devam edersin.";
 
@@ -62,6 +62,8 @@ internal sealed class SettingsPanel : UserControl
     readonly List<Rectangle> _lines = new();
     readonly Label _status;
     readonly BarButton _exit, _reset, _hide;
+    readonly Label _folderPath;
+    readonly BarButton _folderChange, _folderReset;
     readonly ToggleSwitch _controlledSwitch = new();
     readonly KeyButton _penKey = new();
 
@@ -70,6 +72,8 @@ internal sealed class SettingsPanel : UserControl
     public event Action? ResetClicked;
     public event Action? ExitClicked;
     public event Action? HideBarClicked;
+    public event Action? ChooseFolderClicked;
+    public event Action? ResetFolderClicked;
 
     /// <summary>Çizim alanı genişliği sınırı değişti (alan yeniden boyutlanmalı).</summary>
     public event Action? AreaLimitChanged;
@@ -102,6 +106,30 @@ internal sealed class SettingsPanel : UserControl
             x1, 46 + 7 * RowH + 8, Theme.UiFont, Theme.Muted);
         hint.AutoSize = false;
         hint.Size = new Size(w1, 40);
+
+        // ---- Ekran görüntüsü klasörü ----
+        int shotY = 46 + 7 * RowH + 8 + 40 + 6;
+        AddHeader("EKRAN GÖRÜNTÜSÜ KLASÖRÜ", x1, shotY);
+        _folderChange = new BarButton { Text = "Klasör seç…", Top = shotY + 22 };
+        _folderChange.Left = x1 + w1 - _folderChange.Width;
+        _folderChange.Click += (_, _) => ChooseFolderClicked?.Invoke();
+        _folderReset = new BarButton { Text = "Varsayılan", Top = shotY + 22 };
+        _folderReset.Left = _folderChange.Left - 6 - _folderReset.Width;
+        _folderReset.Click += (_, _) => ResetFolderClicked?.Invoke();
+        _folderPath = new Label
+        {
+            AutoSize = false,
+            AutoEllipsis = true,
+            Font = Theme.UiFont,
+            ForeColor = Theme.Text,
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Location = new Point(x1, shotY + 22),
+            Size = new Size(_folderReset.Left - x1 - 10, 34)
+        };
+        Controls.Add(_folderPath);
+        Controls.Add(_folderReset);
+        Controls.Add(_folderChange);
 
         // ---- Sütun 2: kalem/silgi + genel kısayollar ----
         AddHeader("KALEM VE SİLGİ", x2, 20);
@@ -186,6 +214,7 @@ internal sealed class SettingsPanel : UserControl
         Controls.Add(_hide);
         Controls.Add(_status);
         LayoutBottom();
+        RefreshFolder();
     }
 
     /// <summary>Alt satırdaki düğmeleri sağdan sola dizer (rozet genişliği değişince de çakışmasın).</summary>
@@ -210,6 +239,16 @@ internal sealed class SettingsPanel : UserControl
         _penKey.State = KeyButton.KeyState.Normal;
         _penKey.KeyText = KeyNames.Friendly((Keys)_s.PenKeyCode);
         LayoutBottom();
+        RefreshFolder();
+    }
+
+    /// <summary>Ekran görüntüsü klasörü yazısını günceller (varsayılansa soluk ve etiketli gösterir).</summary>
+    public void RefreshFolder()
+    {
+        bool isDefault = string.IsNullOrWhiteSpace(_s.ScreenshotFolder);
+        _folderPath.Text = _s.EffectiveScreenshotFolder + (isDefault ? "   (varsayılan)" : "");
+        _folderPath.ForeColor = isDefault ? Theme.Muted : Theme.Text;
+        _folderReset.Dimmed = isDefault;
     }
 
     public void SyncValues()
