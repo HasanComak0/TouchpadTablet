@@ -2,12 +2,15 @@ namespace TouchpadTablet.Core;
 
 /// <param name="AreaPx">Yazı alanı (ekran pikseli).</param>
 /// <param name="PadAspect">Touchpad'in en/boy oranı (genişlik / yükseklik).</param>
-public readonly record struct WritingContext(RectangleF AreaPx, double PadAspect);
+/// <param name="PadWidthMm">Touchpad'in fiziksel genişliği (mm). 0 = bilinmiyor.</param>
+/// <param name="PxPerMm">Ekranın piksel/mm oranı. 0 = bilinmiyor.</param>
+public readonly record struct WritingContext(RectangleF AreaPx, double PadAspect, double PadWidthMm = 0, double PxPerMm = 0);
 
 /// <summary>
 /// Kontrollü yazı için koordinat eşleyici. Touchpad, alanın tamamına değil küçük bir "pencereye"
 /// eşlenir. Pencere, parmak kalkıp biraz beklendikçe sağa kayar (harf/kelime aralığı otomatik),
 /// satır sonunda alt satıra geçer. Pencere touchpad oranında olduğu için çizim gerilmez.
+/// Pencere boyutu fiziksel hassasiyete göre belirlenir (alan büyüklüğünden bağımsız).
 /// Ayrıca nokta dizisi yumuşatılır.
 /// </summary>
 public sealed class ControlledMapper
@@ -23,13 +26,15 @@ public sealed class ControlledMapper
     int _closedGroups;
     long _lastUpMs;
 
-    double _winX, _winY;      // pencerenin sol üst köşesi (ekran pikseli)
-    double _anchorNx;         // kullanıcının harfe başladığı alışılmış touchpad x konumu (0-1)
-    double _prevRight;        // önceki harfin sağ ucu (ekran x)
-    double _groupMaxX;        // mevcut harfin şu ana kadarki en sağ noktası
-    double _groupMinNx = 2.0; // mevcut harfin touchpad üzerindeki en sol konumu (2 = henüz çizim yok)
-    double _sx, _sy;          // yumuşatılmış nokta
-    PointF _lastRaw;          // yumuşatılmamış son nokta
+    double _winX, _winY;          // pencerenin sol üst köşesi (ekran pikseli)
+    double _anchorNx;             // kullanıcının harfe başladığı alışılmış touchpad x konumu (0-1)
+    double _prevRight;            // önceki harfin sağ ucu (ekran x)
+    double _groupMaxX;            // mevcut harfin şu ana kadarki en sağ noktası
+    double _groupMinX = double.MaxValue; // mevcut harfin en sol noktası
+    double _groupMinNx = 2.0;     // mevcut harfin touchpad üzerindeki en sol konumu (2 = henüz çizim yok)
+    double _avgGroupWidth;        // yazılan harf/kelime gruplarının ortalama genişliği (satır sonu tahmini için)
+    double _sx, _sy;              // yumuşatılmış nokta
+    PointF _lastRaw;              // yumuşatılmamış son nokta
 
     public ControlledMapper(WritingSettings settings) => _s = settings;
 
@@ -43,6 +48,7 @@ public sealed class ControlledMapper
         _smoothValid = false;
         _line = 0;
         _closedGroups = 0;
+        _avgGroupWidth = 0;
     }
 
     /// <summary>Bir sonraki dokunuşta pencereyi yeniden konumlandırır (ölçek değişince).</summary>
@@ -51,11 +57,18 @@ public sealed class ControlledMapper
     /// <summary>Bir sonraki dokunuş alt satırın başından başlar.</summary>
     public void NewLine() => _pendingNewLine = true;
 
-    /// <summary>Pencere boyutu: ölçeğe göre, touchpad oranında (çizim gerilmesin diye).</summary>
+    /// <summary>
+    /// Pencere boyutu: fiziksel hassasiyete göre (touchpad genişliği × hassasiyet), touchpad oranında
+    /// (çizim gerilmesin diye). Fiziksel boyut bilinmiyorsa alan genişliğinin oranı kullanılır.
+    /// </summary>
     static (double W, double H) WindowSize(WritingContext c, double scale)
     {
         double aspect = Math.Max(0.2, c.PadAspect);
-        double w = c.AreaPx.Width * scale;
+        double w = c.PadWidthMm > 0 && c.PxPerMm > 0
+            ? c.PadWidthMm * c.PxPerMm * scale
+            : c.AreaPx.Width * scale;
+
+        w = Math.Min(w, c.AreaPx.Width);
         double h = w / aspect;
         if (h > c.AreaPx.Height)
         {
@@ -77,6 +90,7 @@ public sealed class ControlledMapper
             _started = true;
             _line = 0;
             _closedGroups = 0;
+            _avgGroupWidth = 0;
             _anchorNx = Math.Max(0, nx - 0.15);
             _winX = left - _anchorNx * ww;
             OpenGroup(left);
@@ -84,17 +98,27 @@ public sealed class ControlledMapper
         else
         {
             long idle = now - _lastUpMs;
-            if (_forceNewGroup || _pendingNewLine || idle > _s.LetterDelayMs)
+            bool forced = _forceNewGroup || _pendingNewLine;
+
+            if (forced || idle > _s.LetterDelayMs)
             {
-                bool word = !_forceNewGroup && !_pendingNewLine && idle > _s.WordDelayMs;
                 CloseGroup();
 
-                double nextLeft = _prevRight + ww * (word ? _s.WordGap : _s.LetterGap);
-                if (_pendingNewLine || nextLeft + ww * 0.5 > right)
+                // Bekleme arttıkça boşluk yavaşça büyür: harf aralığından kelime boşluğuna yumuşak geçiş
+                double span = Math.Max(1, _s.WordDelayMs - _s.LetterDelayMs);
+                double t = forced ? 0 : Math.Clamp((idle - _s.LetterDelayMs) / span, 0, 1);
+                double gap = wh * _s.Spacing * (_s.LetterGap + (_s.WordGap - _s.LetterGap) * t);
+
+                double nextLeft = _prevRight + gap;
+
+                // Satır sonu: bir sonraki yazının tahmini genişliği sığmıyorsa alt satıra geç
+                double expected = Math.Max(1.5 * _avgGroupWidth, 0.25 * ww);
+                if (_pendingNewLine || nextLeft + expected > right)
                 {
-                    _line++;          // satır sonu: alt satıra geç
+                    _line++;
                     nextLeft = left;
                 }
+
                 _forceNewGroup = false;
                 _pendingNewLine = false;
 
@@ -113,12 +137,27 @@ public sealed class ControlledMapper
     public PointF Map(double nx, double ny, WritingContext c)
     {
         var (ww, wh) = WindowSize(c, _s.Scale);
+        double left = c.AreaPx.Left, right = c.AreaPx.Right;
 
-        double x = Math.Clamp(_winX + nx * ww, c.AreaPx.Left, c.AreaPx.Right);
+        double x = _winX + nx * ww;
+
+        // Kenara varınca noktayı sıkıştırmak (kelepçelemek) yerine pencereyi iter: yazının şekli bozulmaz
+        if (x < left)
+        {
+            _winX += left - x;
+            x = left;
+        }
+        else if (x > right)
+        {
+            _winX -= x - right;
+            x = right;
+        }
+
         double y = Math.Clamp(_winY + ny * wh, c.AreaPx.Top, c.AreaPx.Bottom);
 
         if (nx < _groupMinNx) _groupMinNx = nx;
         if (x > _groupMaxX) _groupMaxX = x;
+        if (x < _groupMinX) _groupMinX = x;
         _lastRaw = new PointF((float)x, (float)y);
 
         if (!_smoothValid)
@@ -151,12 +190,20 @@ public sealed class ControlledMapper
         _groupOpen = true;
         _groupMinNx = 2.0;
         _groupMaxX = startX;
+        _groupMinX = double.MaxValue;
     }
 
     void CloseGroup()
     {
         if (!_groupOpen) return;
         _prevRight = _groupMaxX;
+
+        if (_groupMinX < _groupMaxX)
+        {
+            // Yazılan grubun genişliğini öğren (satır sonunda sığıp sığmayacağını tahmin etmek için)
+            double width = _groupMaxX - _groupMinX;
+            _avgGroupWidth = _avgGroupWidth <= 0 ? width : 0.6 * _avgGroupWidth + 0.4 * width;
+        }
 
         if (_groupMinNx <= 1.0)
         {

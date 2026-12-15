@@ -9,7 +9,7 @@ namespace TouchpadTablet.UI;
 /// </summary>
 internal sealed class SettingsPanel : UserControl
 {
-    public const int PanelHeight = 496;
+    public const int PanelHeight = 512;
     const int Pad = 26, Gap = 32, RowH = 36;
     const string DefaultMessage = "Ayarlar açıkken touchpad fare gibi çalışır. Ayarları kapatınca çizime devam edersin.";
 
@@ -108,7 +108,7 @@ internal sealed class SettingsPanel : UserControl
         hint.Size = new Size(w1, 40);
 
         // ---- Ekran görüntüsü klasörü ----
-        int shotY = 46 + 7 * RowH + 8 + 40 + 6;
+        int shotY = 75 + 7 * RowH + 8 + 40 + 6;
         AddHeader("EKRAN GÖRÜNTÜSÜ KLASÖRÜ", x1, shotY);
         _folderChange = new BarButton { Text = "Klasör seç…", Top = shotY + 22 };
         _folderChange.Left = x1 + w1 - _folderChange.Width;
@@ -165,8 +165,10 @@ internal sealed class SettingsPanel : UserControl
             () => _ctl.Writing.LetterDelayMs, v => _ctl.Writing.LetterDelayMs = v);
         AddSliderRow(x3, 46 + 4 * RowH, w3, "Kelime bekleme", 800, 3000, 100, v => $"{v} ms",
             () => _ctl.Writing.WordDelayMs, v => _ctl.Writing.WordDelayMs = v);
+        AddSliderRow(x3, 46 + 5 * RowH, w3, "Boşluk", 50, 200, 5, v => $"%{v}",
+            () => (int)Math.Round(_ctl.Writing.Spacing * 100), v => _ctl.Writing.Spacing = v / 100.0);
 
-        int areaY = 46 + 5 * RowH + 16;
+        int areaY = 46 + 6 * RowH + 16;
         AddHeader("ÇİZİM ALANI", x3, areaY);
         AddSliderRow(x3, areaY + 24, w3, "Çizim alanı genişliği", 0, 200, 1, v => $"+%{v}",
             () => (int)Math.Round((AreaLimits.MaxAreaScale - 1) * 100),

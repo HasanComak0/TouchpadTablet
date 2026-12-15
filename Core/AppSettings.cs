@@ -10,10 +10,11 @@ public sealed class AppSettings
     public int PenWidth { get; set; } = 4;
     public int EraserWidth { get; set; } = 24;
 
-    public double Scale { get; set; } = 0.40;
+    public double Scale { get; set; } = 0.50;
     public double Smoothing { get; set; } = 0.45;
     public int LetterDelayMs { get; set; } = 500;
     public int WordDelayMs { get; set; } = 1500;
+    public double Spacing { get; set; } = 1.0;
     public bool ControlledWriting { get; set; }
 
     /// <summary>Çizim alanı, touchpad boyutundan en fazla bu kadar yüzde büyük seçilebilir (0-200).</summary>
@@ -74,6 +75,7 @@ public sealed class AppSettings
         controller.Writing.Smoothing = Math.Clamp(Smoothing, 0.05, 1.0);
         controller.Writing.LetterDelayMs = Math.Clamp(LetterDelayMs, 100, 3000);
         controller.Writing.WordDelayMs = Math.Clamp(WordDelayMs, 300, 6000);
+        controller.Writing.Spacing = Math.Clamp(Spacing, 0.5, 2.0);
         controller.SetWritingScale(Scale);
         controller.SetControlledWriting(ControlledWriting);
         controller.PenKeyCode = PenKeyCode;
@@ -89,6 +91,7 @@ public sealed class AppSettings
         Smoothing = controller.Writing.Smoothing;
         LetterDelayMs = controller.Writing.LetterDelayMs;
         WordDelayMs = controller.Writing.WordDelayMs;
+        Spacing = controller.Writing.Spacing;
         ControlledWriting = controller.ControlledWriting;
         HoverMode = controller.HoverMode;
         PenKeyCode = controller.PenKeyCode;
@@ -104,6 +107,7 @@ public sealed class AppSettings
         Smoothing = d.Smoothing;
         LetterDelayMs = d.LetterDelayMs;
         WordDelayMs = d.WordDelayMs;
+        Spacing = d.Spacing;
         ControlledWriting = d.ControlledWriting;
         HoverMode = d.HoverMode;
         PenKeyCode = d.PenKeyCode;

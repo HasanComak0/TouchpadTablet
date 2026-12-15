@@ -19,7 +19,7 @@ dotnet run
   `T` temizle (geri alınabilir), `G` beyaz tahta, `H` hassas mod, `N` yeni satır, `S` ayarlar. Bu tuşlar çizim modu açıkken diğer uygulamalara gitmez, kapatınca serbest kalır. Atanmamış tuşlar her zaman normal çalışır. Uygulama klavyeyi dinlemez (sistem genelinde klavye kancası yoktur).
 - **Hassas mod** (`H` veya çubuktaki Hassas düğmesi): parmağın değdiği yerde seçili renkte, kalem boyutunda bir nokta görünür ama çizmez.
   Çizmek için touchpad'in fiziksel tıkına bas (veya tap) ya da **çizme tuşunu** (varsayılan Sol Shift) basılı tut. Böylece nereye çizeceğini görerek basarsın.
-  Bu modda alan tam eşlenir, kontrollü yazı devre dışı kalır.
+  Kontrollü yazı da açıksa nokta kayan pencerede hareket eder, kapalıysa alan tam eşlenir.
 - **Kontrollü yazı**: Ayarlar'dan aç/kapat, kısayolu `Ctrl+Alt+M`.
 - **Ayarlar** (`S` veya çubuktaki Ayarlar düğmesi): çubuk aşağı doğru uzar. Kısayolları değiştir (tuşa tıkla, yeni tuşa bas),
   kalem/silgi/kontrollü yazı sürgülerini ayarla. Ayarlar açıkken touchpad fare gibi çalışır, kapatınca çizime devam edersin.

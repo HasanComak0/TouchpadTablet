@@ -71,6 +71,7 @@ public sealed class TabletController
     public void SetPad(TouchpadInfo pad)
     {
         Pad = pad;
+        _pxPerMm = 0; // ekran/touchpad bilgisi yeniden okunsun
         Area = AreaLimits.Clamp(Area, AreaLimits.GetMaxFractions(pad));
         _controlled.Reset();
     }
@@ -158,7 +159,8 @@ public sealed class TabletController
 
     /// <summary>
     /// Açıkken parmak sadece imleci (renkli nokta) taşır; çizim, touchpad'in fiziksel tıkı ya da
-    /// "çizme tuşu" basılıyken yapılır. Bu modda alan tam eşlenir (kontrollü yazı devre dışı kalır).
+    /// "çizme tuşu" basılıyken yapılır. Kontrollü yazı da açıksa nokta kayan pencerede hareket eder,
+    /// değilse alan tam eşlenir.
     /// </summary>
     public bool HoverMode { get; private set; }
 
@@ -217,9 +219,19 @@ public sealed class TabletController
 
         if (s.Touching)
         {
-            _hoverPoint = new PointF(
-                (float)((Area.X + s.X * Area.Width) * canvas.Size.Width),
-                (float)((Area.Y + s.Y * Area.Height) * canvas.Size.Height));
+            if (ControlledWriting && Pad is not null)
+            {
+                // Kontrollü yazı açıksa nokta kayan pencerenin içinde hareket eder
+                var ctx = BuildContext(canvas.Size);
+                if (!_wasTouching) _controlled.BeginStroke(s.X, ctx);
+                _hoverPoint = _controlled.Map(s.X, s.Y, ctx);
+            }
+            else
+            {
+                _hoverPoint = new PointF(
+                    (float)((Area.X + s.X * Area.Width) * canvas.Size.Width),
+                    (float)((Area.Y + s.Y * Area.Height) * canvas.Size.Height));
+            }
             canvas.SetHover(_hoverPoint);
 
             _keyDown = IsPenKeyDown();
@@ -248,6 +260,7 @@ public sealed class TabletController
             _penPoll.Stop();
             _keyDown = false;
             _lastLiftMs = Environment.TickCount64;
+            if (ControlledWriting && Pad is not null) _controlled.EndStroke();
             if (_inking)
             {
                 canvas.PenUp();
@@ -364,6 +377,19 @@ public sealed class TabletController
             _activeContact = -1; // takip edilen parmak kalktı
     }
 
+    double _pxPerMm;
+
+    /// <summary>Ekranın piksel/mm oranı (bir kez okunup saklanır). Bilinmiyorsa 0.</summary>
+    double PxPerMm(Size screen)
+    {
+        if (_pxPerMm <= 0)
+        {
+            var (widthMm, _) = ScreenInfo.GetPrimaryPhysicalSizeMm();
+            _pxPerMm = widthMm > 0 ? screen.Width / widthMm : 0;
+        }
+        return _pxPerMm;
+    }
+
     WritingContext BuildContext(Size screen)
     {
         var pad = Pad!;
@@ -374,6 +400,6 @@ public sealed class TabletController
         var areaPx = new RectangleF(
             (float)(Area.X * screen.Width), (float)(Area.Y * screen.Height),
             (float)(Area.Width * screen.Width), (float)(Area.Height * screen.Height));
-        return new WritingContext(areaPx, aspect);
+        return new WritingContext(areaPx, aspect, pad.HasPhysicalSize ? pad.WidthMm : 0, PxPerMm(screen));
     }
 }
