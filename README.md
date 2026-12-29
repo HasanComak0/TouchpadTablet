@@ -4,8 +4,15 @@ Windows 11'deki **Precision Touchpad**'in grafik tablet gibi kullanılmasını s
 ekranın üstüne kendi şeffaf çizim katmanına çizilir (YouTube, PDF gibi sayfalar tıklama almaz).
 
 ## Gereksinimler
-- Windows 10/11, **Precision Touchpad** (Ayarlar > Bluetooth ve cihazlar > Dokunmatik yüzey)
+- **Windows 10 / 11 (64-bit)**
+- **Windows Precision Touchpad** (Ayarlar → Bluetooth ve cihazlar → Dokunmatik yüzey üzerinden doğrulanabilir; harici fareler veya eski sürücülü touchpad'lerle çalışmaz)
 - [.NET 8 SDK](https://dotnet.microsoft.com/download)
+- Tek dosya sürümü (`.exe`) için ayrıca .NET kurulumu gerekmez.
+
+## Güvenlik ve Uyarılar Hakkında
+- **SmartScreen Uyarısı:** Uygulama dijital imza sertifikası olmadan derlendiği için ilk çalıştırmada *"Windows bilgisayarınızı korudu"* uyarısı çıkabilir. Devam etmek için **Daha fazla bilgi → Yine de çalıştır** seçeneğini kullanabilirsiniz.
+- **Antivirüs Uyarısı (False Positive):** Uygulama, çizim sırasında touchpad'in normal fare imlecini oynatmasını engellemek için düşük seviyeli fare kancası (`WH_MOUSE_LL`) ve dokunma verisini okumak için Windows Raw Input kullanır. Bu davranışlar bazı antivirüs yazılımları tarafından hatalı olarak şüpheli algılanabilir.
+- Uygulama tamamen **açık kaynaklıdır**; sistem genelinde klavye dinlemesi (keylogger/hook) yapmaz ve internet bağlantısı kullanmaz. Dilerseniz kaynak kodunu inceleyip kendiniz de derleyebilirsiniz.
 
 ## Çalıştırma
 ```
