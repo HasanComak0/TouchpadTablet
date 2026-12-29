@@ -8,9 +8,9 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-powershell -NoProfile -Command "Compress-Archive -Path 'publish\TouchpadTablet.exe','README.md' -DestinationPath 'TouchpadTablet-v1.2.zip' -Force"
+powershell -NoProfile -Command "Compress-Archive -Path 'publish\TouchpadTablet.exe','README.md' -DestinationPath 'TouchpadTablet-v1.0.2.zip' -Force"
 echo.
 echo Hazir:
 echo   publish\TouchpadTablet.exe
-echo   TouchpadTablet-v1.2.zip
+echo   TouchpadTablet-v1.0.2.zip
 pause
