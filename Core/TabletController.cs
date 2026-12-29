@@ -8,7 +8,7 @@ namespace TouchpadTablet.Core;
 /// Normal modda imleci taşıyıp sol tuşa basar; çizim modunda noktaları kendi çizim katmanına yollar.
 /// İki yazı modu vardır: serbest (alanın tamamı) ve kontrollü (kayan pencere + yumuşatma).
 /// </summary>
-public sealed class TabletController
+public sealed class TabletController : IDisposable
 {
     readonly ControlledMapper _controlled;
     bool _wasTouching;
@@ -20,6 +20,11 @@ public sealed class TabletController
     bool _inking;        // şu an hassas modda çiziliyor mu
     PointF _hoverPoint;  // imlecin son konumu (tuval pikseli)
     long _lastLiftMs;    // parmağın en son kalktığı an (tap-to-click için)
+
+    // Genel dokunma hassasiyeti için ilk dokunuş noktası
+    bool _touchAnchored;
+    double _touchN0X, _touchN0Y;  // ilk dokunuşta touchpad konumu (0-1)
+    double _touchP0X, _touchP0Y;  // ilk dokunuşun alandaki mutlak konumu (ekran oranı)
 
     // Çizme tuşu: klavye kancası yok. Hassas modda parmak değerken sadece bu tek tuşun durumu yoklanır.
     readonly System.Windows.Forms.Timer _penPoll = new() { Interval = 20 };
@@ -102,8 +107,6 @@ public sealed class TabletController
         EnabledChanged?.Invoke(on);
     }
 
-    public void Toggle() => SetEnabled(!Enabled);
-
     public void SetDrawMode(bool on)
     {
         if (DrawMode == on) return;
@@ -155,6 +158,38 @@ public sealed class TabletController
         WritingChanged?.Invoke();
     }
 
+    // ---------------- Genel dokunma hassasiyeti ----------------
+
+    /// <summary>
+    /// Serbest ve hassas modda hareket çarpanı: 1 = varsayılan (alan tam eşlenir), 2 = iki kat hızlı,
+    /// 0.5 = yarı hızlı. Kontrollü yazıda kullanılmaz (kendi hassasiyeti var).
+    /// </summary>
+    public double TouchGain { get; set; } = 1.0;
+
+    /// <summary>
+    /// Serbest/hassas modda konum eşlemesi. İlk dokunulan nokta alandaki mutlak yerinde kalır,
+    /// parmağın oradan sonraki hareketi çarpanla ölçeklenir. Çarpan 1 ise eski davranışla aynıdır.
+    /// </summary>
+    (double X, double Y) MapFree(TouchpadSample s, bool touchdown)
+    {
+        double absX = Area.X + s.X * Area.Width;
+        double absY = Area.Y + s.Y * Area.Height;
+
+        if (touchdown || !_touchAnchored)
+        {
+            _touchN0X = s.X;
+            _touchN0Y = s.Y;
+            _touchP0X = absX;
+            _touchP0Y = absY;
+            _touchAnchored = true;
+        }
+
+        double gain = TouchGain;
+        double x = _touchP0X + (s.X - _touchN0X) * Area.Width * gain;
+        double y = _touchP0Y + (s.Y - _touchN0Y) * Area.Height * gain;
+        return (Math.Clamp(x, Area.X, Area.X + Area.Width), Math.Clamp(y, Area.Y, Area.Y + Area.Height));
+    }
+
     // ---------------- Hassas mod (imleç önizlemeli) ----------------
 
     /// <summary>
@@ -182,13 +217,6 @@ public sealed class TabletController
     public void SetClickDown(bool down)
     {
         _clickDown = down;
-        ReevaluatePen();
-    }
-
-    /// <summary>"Çizme tuşu" basıldı/bırakıldı.</summary>
-    public void SetPenKeyDown(bool down)
-    {
-        _keyDown = down;
         ReevaluatePen();
     }
 
@@ -228,9 +256,8 @@ public sealed class TabletController
             }
             else
             {
-                _hoverPoint = new PointF(
-                    (float)((Area.X + s.X * Area.Width) * canvas.Size.Width),
-                    (float)((Area.Y + s.Y * Area.Height) * canvas.Size.Height));
+                var (fx, fy) = MapFree(s, !_wasTouching);
+                _hoverPoint = new PointF((float)(fx * canvas.Size.Width), (float)(fy * canvas.Size.Height));
             }
             canvas.SetHover(_hoverPoint);
 
@@ -270,6 +297,7 @@ public sealed class TabletController
         }
 
         _wasTouching = s.Touching;
+        if (!s.Touching) _touchAnchored = false;
         if (BlockMultiTouch && !s.Touching)
             _activeContact = -1;
     }
@@ -286,6 +314,7 @@ public sealed class TabletController
         }
         Canvas?.SetHover(null);
         _clickDown = false;
+        _touchAnchored = false;
         _penPoll.Stop();
         _keyDown = false;
 
@@ -342,8 +371,7 @@ public sealed class TabletController
             }
             else
             {
-                fx = Area.X + s.X * Area.Width;
-                fy = Area.Y + s.Y * Area.Height;
+                (fx, fy) = MapFree(s, s.Touching && !_wasTouching);
             }
         }
 
@@ -372,6 +400,7 @@ public sealed class TabletController
             }
         }
         _wasTouching = s.Touching;
+        if (!s.Touching) _touchAnchored = false;
 
         if (BlockMultiTouch && !s.Touching)
             _activeContact = -1; // takip edilen parmak kalktı
@@ -401,5 +430,11 @@ public sealed class TabletController
             (float)(Area.X * screen.Width), (float)(Area.Y * screen.Height),
             (float)(Area.Width * screen.Width), (float)(Area.Height * screen.Height));
         return new WritingContext(areaPx, aspect, pad.HasPhysicalSize ? pad.WidthMm : 0, PxPerMm(screen));
+    }
+
+    public void Dispose()
+    {
+        Release();
+        _penPoll.Dispose();
     }
 }

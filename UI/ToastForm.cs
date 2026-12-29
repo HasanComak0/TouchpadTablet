@@ -3,6 +3,8 @@ namespace TouchpadTablet.UI;
 /// <summary>Ekranın altında kısa süre görünen bildirim (kaydedildi / hata). Odak almaz.</summary>
 internal sealed class ToastForm : Form
 {
+    static ToastForm? _current;
+
     readonly System.Windows.Forms.Timer _timer = new();
     readonly string _message;
     readonly Color _accent;
@@ -36,8 +38,12 @@ internal sealed class ToastForm : Form
     }
 
     /// <summary>Bildirimi gösterir ve kendiliğinden kapatır.</summary>
-    public static void ShowToast(string message, bool error = false, int durationMs = 3500) =>
-        new ToastForm(message, error, durationMs).Show();
+    public static void ShowToast(string message, bool error = false, int durationMs = 3500)
+    {
+        _current?.Close();
+        _current = new ToastForm(message, error, durationMs);
+        _current.Show();
+    }
 
     protected override bool ShowWithoutActivation => true;
 
@@ -68,7 +74,11 @@ internal sealed class ToastForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _timer.Dispose();
+        if (disposing)
+        {
+            if (_current == this) _current = null;
+            _timer.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

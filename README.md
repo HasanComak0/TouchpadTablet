@@ -1,7 +1,7 @@
 # Touchpad Tablet
 
-Windows 11'deki **Precision Touchpad**'i grafik tablet gibi kullanmanı sağlar. Touchpad'e yazdığın şey,
-ekranın üstüne kendi şeffaf çizim katmanımıza çizilir (YouTube, PDF gibi sayfalar tıklama almaz).
+Windows 11'deki **Precision Touchpad**'in grafik tablet gibi kullanılmasını sağlar. Touchpad'de yazılan,
+ekranın üstüne kendi şeffaf çizim katmanına çizilir (YouTube, PDF gibi sayfalar tıklama almaz).
 
 ## Gereksinimler
 - Windows 10/11, **Precision Touchpad** (Ayarlar > Bluetooth ve cihazlar > Dokunmatik yüzey)
@@ -13,44 +13,49 @@ dotnet run
 ```
 
 ## Kullanım
-- Ekranın üstünde bir **çubuk** görünür. `Ctrl+Alt+D` ile **çizim modunu** aç/kapat.
-- `Ctrl+Alt+A` ile yazı yazacağın alanı seç (en büyük alan touchpad boyutunun 1,2 katıdır).
+- Ekranın üstünde bir **bar** görünür. `Ctrl+Alt+D` ile **çizim modunu** aç/kapat.
+- `Ctrl+Alt+A` ile yazı yazacağın alanı seç.
 - Çizim modundayken tek tuşlar çalışır: `1 2 3` renk, `E` silgi, `L` düz çizgi, `M` marker (yarı saydam fosforlu kalem), `P` ekranı PNG kaydet (klasörü Ayarlar'dan seçilir, varsayılan Resimler/TouchpadTablet), `Z` geri al, `Y` ileri al,
   `T` temizle (geri alınabilir), `G` beyaz tahta, `H` hassas mod, `N` yeni satır, `S` ayarlar. Bu tuşlar çizim modu açıkken diğer uygulamalara gitmez, kapatınca serbest kalır. Atanmamış tuşlar her zaman normal çalışır. Uygulama klavyeyi dinlemez (sistem genelinde klavye kancası yoktur).
-- **Hassas mod** (`H` veya çubuktaki Hassas düğmesi): parmağın değdiği yerde seçili renkte, kalem boyutunda bir nokta görünür ama çizmez.
-  Çizmek için touchpad'in fiziksel tıkına bas (veya tap) ya da **çizme tuşunu** (varsayılan Sol Shift) basılı tut. Böylece nereye çizeceğini görerek basarsın.
+- **Hassas mod** (`H` veya bardaki Hassas butonu): parmağın değdiği yerde seçili renkte, kalem boyutunda bir nokta görünür ama çizmez.
+  Çizmek için touchpad'in fiziksel tıkına bas (veya tap) ya da **çizme tuşunu** (varsayılan Sol Shift) basılı tut. Böylece nereye çizeceğini görebilirsin.
   Kontrollü yazı da açıksa nokta kayan pencerede hareket eder, kapalıysa alan tam eşlenir.
-- **Kontrollü yazı**: Ayarlar'dan aç/kapat, kısayolu `Ctrl+Alt+M`.
-- **Ayarlar** (`S` veya çubuktaki Ayarlar düğmesi): çubuk aşağı doğru uzar. Kısayolları değiştir (tuşa tıkla, yeni tuşa bas),
-  kalem/silgi/kontrollü yazı sürgülerini ayarla. Ayarlar açıkken touchpad fare gibi çalışır, kapatınca çizime devam edersin.
-- Sistem tepsisindeki simgeden çubuğu gizleyebilir, çizim modunu açıp kapatabilir, uygulamadan çıkabilirsin.
-
+- **Kontrollü yazı**: Ayarlar'dan aç/kapat, kısayolu `Ctrl+Alt+M`(Geliştirme Aşamasında).
+- **Ayarlar** (`S` veya bartaki Ayarlar butonu): bar aşağı doğru açılır. Kısayolların tümü değiştirilebilir,
+  kalem/silgi/çizim alanı boyutu gibi tüm ayarlar slider'dan veya değerin üzerine bir kez tıklayarak değiştirilebilir. Ayarlar açıkken touchpad fare gibi çalışır, kapatınca çizime devam edersin.
+- Sistem tepsisindeki simgeden çubuğu gizlenebilir, çizim modunu açıp kapatılabilir, uygulamadan çıkılabilir.
+- **Dokunma hassasiyeti** (Ayarlar, sağ sütunun en üstü): Serbest ve hassas modda hareket hızı. 0 = varsayılan, artı = hızlı, eksi = yavaş.
+  İlk dokunduğun nokta alandaki yerinde kalır, parmağının oradan sonraki hareketi ölçeklenir. Kontrollü yazının kendi hassasiyeti olduğu için
+  geçerli değildir.
+- **Sayı girme:** Ayarlardaki sürgülerin yanındaki değere tek tıklayarak yeni değerler girilebilir. Enter'a basmak ya da ekranda herhangi bir yere
+  (sağ/sol tık fark etmez) tıklamak değeri kaydeder. Aralığın dışındaysa en yakın sınıra çekilir. Esc eski değere döner.
+  
 Ayarlar `%AppData%\TouchpadTablet\settings.json` dosyasında saklanır.
 
 ## Proje yapısı
 ```
-Program.cs / MainForm.cs   Giriş noktası ve ana pencere (çubuk + panel, mesaj alıcısı)
+Program.cs / MainForm.cs   Giriş noktası ve ana pencere (bar + panel, mesaj alıcısı)
 Native/                    Windows API tanımları
 Input/                     Touchpad okuma, fare enjeksiyonu/engelleme, tuş yakalama
 Core/                      Alan, sınırlar, tablet mantığı, kontrollü yazı, kısayollar, ayarlar
 Ink/                       Çizim mantığı (çizgiler, silgi, geri/ileri al, beyaz tahta)
-UI/                        Çubuk, ayar paneli, özel kontroller, çizim katmanı, alan seçimi
+UI/                        bar, ayar paneli, özel kontroller, çizim katmanı, alan seçimi
 ```
 
 ## Paylaşma / kurulum
 
-**Tek .exe üretmek** (arkadaşların .NET kurmasına gerek kalmaz):
+**Tek .exe üretmek:**
 1. `publish.bat` dosyasına çift tıkla (veya `dotnet publish -c Release -o publish` çalıştır).
-2. `publish\TouchpadTablet.exe` oluşur, `TouchpadTablet-v1.0.zip` de hazırlanır. Zip'i arkadaşlarına gönder.
+2. `publish\TouchpadTablet.exe` oluşur, `TouchpadTablet-v.**.zip` de hazırlanır.
 
-**Arkadaşlara not:**
-- Windows 10/11 (64 bit) ve **Precision Touchpad** gerekir.
-- Zip'i açıp `TouchpadTablet.exe`'yi çalıştırmaları yeterli. "Windows bilgisayarınızı korudu" uyarısı çıkarsa
-  *Daha fazla bilgi → Yine de çalıştır* demeleri gerekir (uygulama imzasız).
-- Kapatmak için ayarlardaki **Çıkış** düğmesi veya sistem tepsisindeki simge.
+**Küçük Bilgilendirme:**
+- `TouchpadTablet.exe`'yi çalıştırmak yeterli. **Uygulama imzasız** olduğu için "Windows bilgisayarınızı korudu" uyarısı çıkabilir.
+  *Daha fazla bilgi → Yine de çalıştır*  yapılarak çalıştırılabilir.
+- Kapatmak için ayarlardaki **Çıkış** butonu veya sistem tepsisindeki simge.
 - Silmek için exe'yi silmek yeterli. Ayarlar `%AppData%\TouchpadTablet` klasöründedir.
 
-**Küçük boyutlu sürüm** (arkadaşlarda .NET 8 Desktop Runtime kurulu olmalı):
+**Küçük boyutlu sürüm (.NET 8 Desktop Runtime kurulu olmalı)**
 `dotnet publish -c Release -r win-x64 --self-contained false -o publish-small`
 
 **Kurulum sihirbazı** (isteğe bağlı): [Inno Setup](https://jrsoftware.org/isinfo.php) kurup `installer\TouchpadTablet.iss` dosyasını açıp derle.
+

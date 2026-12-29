@@ -29,6 +29,9 @@ public sealed class AppSettings
     /// <summary>Ekran görüntülerinin kaydedileceği klasör. Boşsa varsayılan klasör kullanılır.</summary>
     public string ScreenshotFolder { get; set; } = "";
 
+    /// <summary>Genel dokunma hassasiyeti, yüzde (-90 ile 100): 0 = varsayılan, artı = hızlı, eksi = yavaş.</summary>
+    public int TouchSensitivity { get; set; }
+
     /// <summary>Varsayılan klasör: Resimler/TouchpadTablet.</summary>
     public static string DefaultScreenshotFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "TouchpadTablet");
@@ -74,11 +77,12 @@ public sealed class AppSettings
 
         controller.Writing.Smoothing = Math.Clamp(Smoothing, 0.05, 1.0);
         controller.Writing.LetterDelayMs = Math.Clamp(LetterDelayMs, 100, 3000);
-        controller.Writing.WordDelayMs = Math.Clamp(WordDelayMs, 300, 6000);
+        controller.Writing.WordDelayMs = Math.Max(controller.Writing.LetterDelayMs + 100, Math.Clamp(WordDelayMs, 300, 6000));
         controller.Writing.Spacing = Math.Clamp(Spacing, 0.5, 2.0);
         controller.SetWritingScale(Scale);
         controller.SetControlledWriting(ControlledWriting);
         controller.PenKeyCode = PenKeyCode;
+        controller.TouchGain = 1 + Math.Clamp(TouchSensitivity, -90, 100) / 100.0;
         controller.SetHoverMode(HoverMode);
     }
 
@@ -95,6 +99,7 @@ public sealed class AppSettings
         ControlledWriting = controller.ControlledWriting;
         HoverMode = controller.HoverMode;
         PenKeyCode = controller.PenKeyCode;
+        TouchSensitivity = (int)Math.Round((controller.TouchGain - 1) * 100);
     }
 
     public void ResetToDefaults()
@@ -112,6 +117,7 @@ public sealed class AppSettings
         HoverMode = d.HoverMode;
         PenKeyCode = d.PenKeyCode;
         ScreenshotFolder = d.ScreenshotFolder;
+        TouchSensitivity = d.TouchSensitivity;
         Shortcuts = new Dictionary<string, string>();
     }
 

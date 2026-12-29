@@ -7,7 +7,7 @@ namespace TouchpadTablet.Input;
 /// Raw Input ile Precision Touchpad'in ham X/Y ve temas bilgisini okur.
 /// Pencerenin WM_INPUT mesajları HandleRawInput'a iletilmelidir.
 /// </summary>
-public sealed class TouchpadReader
+public sealed class TouchpadReader : IDisposable
 {
     readonly Dictionary<IntPtr, TouchpadInfo> _pads = new();
 
@@ -128,11 +128,21 @@ public sealed class TouchpadReader
         }
         pad.Preparsed = pre;
 
-        if (HidP_GetCaps(pre, out var caps) != HIDP_STATUS_SUCCESS) return pad;
+        if (HidP_GetCaps(pre, out var caps) != HIDP_STATUS_SUCCESS)
+        {
+            Marshal.FreeHGlobal(pre);
+            pad.Preparsed = IntPtr.Zero;
+            return pad;
+        }
 
         ushort n = caps.NumberInputValueCaps;
         var vcaps = new HIDP_VALUE_CAPS[n];
-        if (HidP_GetValueCaps(HIDP_INPUT, vcaps, ref n, pre) != HIDP_STATUS_SUCCESS) return pad;
+        if (HidP_GetValueCaps(HIDP_INPUT, vcaps, ref n, pre) != HIDP_STATUS_SUCCESS)
+        {
+            Marshal.FreeHGlobal(pre);
+            pad.Preparsed = IntPtr.Zero;
+            return pad;
+        }
 
         // İlk X (0x01/0x30) değerini bul, aynı link collection'daki Y'yi de al
         for (int i = 0; i < n; i++)
@@ -222,5 +232,19 @@ public sealed class TouchpadReader
         double nx = (double)((int)x - pad.XMin) / (pad.XMax - pad.XMin);
         double ny = (double)((int)y - pad.YMin) / (pad.YMax - pad.YMin);
         return new TouchpadSample(touching, contactId, x, y, Math.Clamp(nx, 0, 1), Math.Clamp(ny, 0, 1));
+    }
+
+    public void Dispose()
+    {
+        foreach (var pad in _pads.Values)
+        {
+            if (pad.Preparsed != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(pad.Preparsed);
+                pad.Preparsed = IntPtr.Zero;
+            }
+        }
+        _pads.Clear();
+        PrimaryPad = null;
     }
 }

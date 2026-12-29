@@ -24,9 +24,6 @@ internal static class NativeMethods
     public const int WM_LBUTTONUP = 0x0202;
     public const uint LLMHF_INJECTED = 0x01;
 
-    public const uint MOD_ALT = 0x0001;
-    public const uint MOD_CONTROL = 0x0002;
-
     public const int HORZSIZE = 4;
     public const int VERTSIZE = 6;
     public const int LOGPIXELSX = 88;
@@ -110,16 +107,6 @@ internal static class NativeMethods
         public int PhysicalMax;
         public ushort Usage;
         public ushort U1, U2, U3, U4, U5, U6, U7;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct MSLLHOOKSTRUCT
-    {
-        public int ptX, ptY;
-        public uint mouseData;
-        public uint flags;
-        public uint time;
-        public IntPtr dwExtraInfo;
     }
 
     [StructLayout(LayoutKind.Sequential)]

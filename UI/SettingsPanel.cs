@@ -5,13 +5,14 @@ namespace TouchpadTablet.UI;
 
 /// <summary>
 /// Çubuğun altında açılan ayar paneli: kısayollar (tıkla + yeni tuşa bas), genel kısayollar,
-/// kalem/silgi sürgüleri, kontrollü yazı, çizim alanı ve hassas mod ayarları.
+/// dokunma hassasiyeti, kalem/silgi sürgüleri, kontrollü yazı, çizim alanı ve hassas mod ayarları.
+/// Sürgülerin yanındaki değere tek tıklayarak sayı girilebilir.
 /// </summary>
 internal sealed class SettingsPanel : UserControl
 {
-    public const int PanelHeight = 512;
+    public const int PanelHeight = 536;
     const int Pad = 26, Gap = 32, RowH = 36;
-    const string DefaultMessage = "Ayarlar açıkken touchpad fare gibi çalışır. Ayarları kapatınca çizime devam edersin.";
+    const string DefaultMessage = "Ayarlar açıkken touchpad fare gibi çalışır. Değerlerin üstüne tıklayıp sayı yazabilirsin.";
 
     static readonly ShortcutAction[] DrawOrder =
     {
@@ -34,11 +35,11 @@ internal sealed class SettingsPanel : UserControl
     sealed class SliderRow
     {
         readonly Slider _slider;
-        readonly Label _value;
+        readonly ValueBox _value;
         readonly Func<int, string> _format;
         readonly Func<int> _read;
 
-        public SliderRow(Slider slider, Label value, Func<int, string> format, Func<int> read)
+        public SliderRow(Slider slider, ValueBox value, Func<int, string> format, Func<int> read)
         {
             _slider = slider;
             _value = value;
@@ -50,7 +51,7 @@ internal sealed class SettingsPanel : UserControl
         {
             int v = _read();
             _slider.SetValueSilently(v);
-            _value.Text = _format(v);
+            _value.Display = _format(v);
         }
     }
 
@@ -81,6 +82,9 @@ internal sealed class SettingsPanel : UserControl
     /// <summary>Bir ayar kalıcı hale geldi (kaydedilmeli).</summary>
     public event Action? Committed;
 
+    /// <summary>Bir değer yerinde düzenlenmeye başladı (true) / bitti (false). Kısayolları askıya almak için.</summary>
+    public event Action<bool>? ValueEditingChanged;
+
     public SettingsPanel(AppSettings settings, DrawingCanvas canvas, TabletController controller, int width)
     {
         _s = settings;
@@ -96,7 +100,7 @@ internal sealed class SettingsPanel : UserControl
         int w1 = (int)(unit * 1.3), w2 = (int)unit, w3 = (int)unit;
         int x1 = Pad, x2 = x1 + w1 + Gap, x3 = x2 + w2 + Gap;
 
-        // ---- Sütun 1: çizim kısayolları ----
+        // ---- Sütun 1: çizim kısayolları + ekran görüntüsü klasörü ----
         AddHeader("KISAYOLLAR · TEK TUŞ", x1, 20);
         int sub = (w1 - 22) / 2;
         for (int i = 0; i < DrawOrder.Length; i++)
@@ -107,8 +111,7 @@ internal sealed class SettingsPanel : UserControl
         hint.AutoSize = false;
         hint.Size = new Size(w1, 40);
 
-        // ---- Ekran görüntüsü klasörü ----
-        int shotY = 75 + 7 * RowH + 8 + 40 + 6;
+        int shotY = 100 + 7 * RowH + 8 + 40 + 6;
         AddHeader("EKRAN GÖRÜNTÜSÜ KLASÖRÜ", x1, shotY);
         _folderChange = new BarButton { Text = "Klasör seç…", Top = shotY + 22 };
         _folderChange.Left = x1 + w1 - _folderChange.Width;
@@ -131,7 +134,7 @@ internal sealed class SettingsPanel : UserControl
         Controls.Add(_folderReset);
         Controls.Add(_folderChange);
 
-        // ---- Sütun 2: kalem/silgi + genel kısayollar ----
+        // ---- Sütun 2: kalem/silgi, genel kısayollar, hassas mod ----
         AddHeader("KALEM VE SİLGİ", x2, 20);
         AddSliderRow(x2, 46, w2, "Kalem kalınlığı", 1, 24, 1, v => $"{v} px",
             () => _canvas.Thickness, v => _canvas.SetThickness(v));
@@ -143,10 +146,28 @@ internal sealed class SettingsPanel : UserControl
         for (int i = 0; i < GeneralOrder.Length; i++)
             AddKeyRow(GeneralOrder[i], x2, generalY + 24 + i * RowH, w2);
 
-        // ---- Sütun 3: kontrollü yazı, çizim alanı, hassas mod ----
-        AddHeader("KONTROLLÜ YAZI", x3, 20);
-        AddText("Kontrollü yazı", x3, 46 + 9, Theme.UiFont, Theme.Text);
-        _controlledSwitch.Location = new Point(x3 + w3 - _controlledSwitch.Width, 46 + 6);
+        int hoverY = generalY + 24 + GeneralOrder.Length * RowH + 16;
+        AddHeader("HASSAS MOD", x2, hoverY);
+        AddText("Çizme tuşu", x2, hoverY + 24 + 9, Theme.UiFont, Theme.Text);
+        _penKey.AnchorRight = x2 + w2;
+        _penKey.Top = hoverY + 24 + 5;
+        _penKey.KeyText = KeyNames.Friendly((Keys)_s.PenKeyCode);
+        _penKey.Click += (_, _) => PenKeyClicked?.Invoke();
+        Controls.Add(_penKey);
+        _lines.Add(new Rectangle(x2, hoverY + 24, w2, RowH - 1));
+        AddText("Bu tuş basılıyken veya fiziksel tıkla çizer.", x2, hoverY + 24 + RowH + 2, Theme.UiFont, Theme.Muted);
+
+        // ---- Sütun 3: dokunma hassasiyeti, kontrollü yazı, çizim alanı ----
+        AddHeader("DOKUNMA HASSASİYETİ", x3, 20);
+        AddSliderRow(x3, 46, w3, "Hassasiyet", -90, 100, 1,
+            v => v > 0 ? $"+{v}" : v.ToString(),
+            () => (int)Math.Round((_ctl.TouchGain - 1) * 100),
+            v => _ctl.TouchGain = 1 + v / 100.0);
+
+        int ctlY = 46 + RowH + 16;
+        AddHeader("KONTROLLÜ YAZI", x3, ctlY);
+        AddText("Kontrollü yazı", x3, ctlY + 24 + 9, Theme.UiFont, Theme.Text);
+        _controlledSwitch.Location = new Point(x3 + w3 - _controlledSwitch.Width, ctlY + 24 + 6);
         _controlledSwitch.SetCheckedSilently(_ctl.ControlledWriting);
         _controlledSwitch.CheckedChanged += on =>
         {
@@ -154,21 +175,38 @@ internal sealed class SettingsPanel : UserControl
             Committed?.Invoke();
         };
         Controls.Add(_controlledSwitch);
-        _lines.Add(new Rectangle(x3, 46, w3, RowH - 1));
+        _lines.Add(new Rectangle(x3, ctlY + 24, w3, RowH - 1));
 
-        AddSliderRow(x3, 46 + RowH, w3, "Hassasiyet", 15, 100, 1, v => $"%{v}",
+        int sy = ctlY + 24 + RowH; // sürgülerin başlangıcı
+        AddSliderRow(x3, sy, w3, "Hassasiyet", 15, 100, 1, v => $"%{v}",
             () => (int)Math.Round(_ctl.Writing.Scale * 100), v => _ctl.SetWritingScale(v / 100.0));
-        AddSliderRow(x3, 46 + 2 * RowH, w3, "Yumuşatma", 0, 95, 5, v => $"%{v}",
+        AddSliderRow(x3, sy + RowH, w3, "Yumuşatma", 0, 95, 5, v => $"%{v}",
             () => (int)Math.Round((1 - _ctl.Writing.Smoothing) * 100),
             v => _ctl.Writing.Smoothing = Math.Clamp(1 - v / 100.0, 0.05, 1.0));
-        AddSliderRow(x3, 46 + 3 * RowH, w3, "Harf bekleme", 200, 1500, 50, v => $"{v} ms",
-            () => _ctl.Writing.LetterDelayMs, v => _ctl.Writing.LetterDelayMs = v);
-        AddSliderRow(x3, 46 + 4 * RowH, w3, "Kelime bekleme", 800, 3000, 100, v => $"{v} ms",
-            () => _ctl.Writing.WordDelayMs, v => _ctl.Writing.WordDelayMs = v);
-        AddSliderRow(x3, 46 + 5 * RowH, w3, "Boşluk", 50, 200, 5, v => $"%{v}",
+        AddSliderRow(x3, sy + 2 * RowH, w3, "Harf bekleme", 200, 1500, 50, v => $"{v} ms",
+            () => _ctl.Writing.LetterDelayMs, v =>
+            {
+                _ctl.Writing.LetterDelayMs = v;
+                if (_ctl.Writing.WordDelayMs <= v)
+                {
+                    _ctl.Writing.WordDelayMs = Math.Min(3000, v + 100);
+                    SyncValues();
+                }
+            });
+        AddSliderRow(x3, sy + 3 * RowH, w3, "Kelime bekleme", 800, 3000, 100, v => $"{v} ms",
+            () => _ctl.Writing.WordDelayMs, v =>
+            {
+                _ctl.Writing.WordDelayMs = v;
+                if (_ctl.Writing.LetterDelayMs >= v)
+                {
+                    _ctl.Writing.LetterDelayMs = Math.Max(200, v - 100);
+                    SyncValues();
+                }
+            });
+        AddSliderRow(x3, sy + 4 * RowH, w3, "Boşluk", 50, 200, 5, v => $"%{v}",
             () => (int)Math.Round(_ctl.Writing.Spacing * 100), v => _ctl.Writing.Spacing = v / 100.0);
 
-        int areaY = 46 + 6 * RowH + 16;
+        int areaY = sy + 5 * RowH + 16;
         AddHeader("ÇİZİM ALANI", x3, areaY);
         AddSliderRow(x3, areaY + 24, w3, "Çizim alanı genişliği", 0, 200, 1, v => $"+%{v}",
             () => (int)Math.Round((AreaLimits.MaxAreaScale - 1) * 100),
@@ -177,17 +215,6 @@ internal sealed class SettingsPanel : UserControl
                 AreaLimits.MaxAreaScale = 1 + v / 100.0;
                 AreaLimitChanged?.Invoke();
             });
-
-        int hoverY = areaY + 24 + RowH + 16;
-        AddHeader("HASSAS MOD", x3, hoverY);
-        AddText("Çizme tuşu", x3, hoverY + 24 + 9, Theme.UiFont, Theme.Text);
-        _penKey.AnchorRight = x3 + w3;
-        _penKey.Top = hoverY + 24 + 5;
-        _penKey.KeyText = KeyNames.Friendly((Keys)_s.PenKeyCode);
-        _penKey.Click += (_, _) => PenKeyClicked?.Invoke();
-        Controls.Add(_penKey);
-        _lines.Add(new Rectangle(x3, hoverY + 24, w3, RowH - 1));
-        AddText("Bu tuş basılıyken veya fiziksel tıkla çizer.", x3, hoverY + 24 + RowH + 2, Theme.UiFont, Theme.Muted);
 
         // ---- Alt satır: durum yazısı ve düğmeler ----
         int bottomY = PanelHeight - 54;
@@ -326,28 +353,37 @@ internal sealed class SettingsPanel : UserControl
     {
         AddText(label, x, y + 9, Theme.UiFont, Theme.Text);
 
-        var value = new Label
+        // Değer kutusu: tek tıkla yerinde düzenlenir, aralık dışı sayı en yakın sınıra çekilir
+        var value = new ValueBox
         {
-            AutoSize = false,
-            Size = new Size(60, 20),
-            TextAlign = ContentAlignment.MiddleRight,
-            Font = Theme.UiBold,
-            ForeColor = Theme.Text,
-            BackColor = Color.Transparent,
-            Location = new Point(x + w - 60, y + 8)
+            Size = new Size(64, 24),
+            Location = new Point(x + w - 64, y + 6),
+            Min = min,
+            Max = max,
+            GetValue = read
         };
 
         var slider = new Slider(min, max, step, read(), 120)
         {
-            Location = new Point(x + w - 60 - 8 - 120, y + 6)
+            Location = new Point(x + w - 64 - 8 - 120, y + 6)
         };
-        value.Text = format(slider.Value);
+        value.Display = format(slider.Value);
+
         slider.ValueChanged += v =>
         {
-            value.Text = format(v);
+            value.Display = format(v);
             apply(v);
         };
         slider.DragCompleted += () => Committed?.Invoke();
+
+        value.ValueCommitted += v =>
+        {
+            slider.SetValueSilently(v);
+            value.Display = format(v);
+            apply(v);
+            Committed?.Invoke();
+        };
+        value.EditingChanged += editing => ValueEditingChanged?.Invoke(editing);
 
         Controls.Add(value);
         Controls.Add(slider);

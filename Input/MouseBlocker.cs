@@ -13,8 +13,6 @@ public sealed class MouseBlocker : IDisposable
     IntPtr _hook = IntPtr.Zero;
 
     public bool Enabled { get; set; }
-    public int Swallowed { get; private set; }
-    public int Passed { get; private set; }
 
     /// <summary>Touchpad'in sol tıkı yutuldu: true = basıldı, false = bırakıldı (hassas mod çizdirmek için kullanır).</summary>
     public event Action<bool>? LeftButtonChanged;
@@ -30,28 +28,28 @@ public sealed class MouseBlocker : IDisposable
         return _hook != IntPtr.Zero;
     }
 
-    public void ResetCounters()
-    {
-        Swallowed = Passed = 0;
-    }
-
     IntPtr Callback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode >= 0 && Enabled)
         {
-            int msg = (int)wParam;
-            if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP)
+            try
             {
-                // MSLLHOOKSTRUCT: pt(8 byte) + mouseData(4 byte), ardından flags
-                uint flags = (uint)Marshal.ReadInt32(lParam, 12);
-                if ((flags & LLMHF_INJECTED) == 0)
+                int msg = (int)wParam;
+                if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP)
                 {
-                    Swallowed++;
-                    if (msg == WM_LBUTTONDOWN) LeftButtonChanged?.Invoke(true);
-                    else if (msg == WM_LBUTTONUP) LeftButtonChanged?.Invoke(false);
-                    return (IntPtr)1; // touchpad'in kendi fare olayını yut
+                    // MSLLHOOKSTRUCT: pt(8 byte) + mouseData(4 byte), ardından flags
+                    uint flags = (uint)Marshal.ReadInt32(lParam, 12);
+                    if ((flags & LLMHF_INJECTED) == 0)
+                    {
+                        if (msg == WM_LBUTTONDOWN) LeftButtonChanged?.Invoke(true);
+                        else if (msg == WM_LBUTTONUP) LeftButtonChanged?.Invoke(false);
+                        return (IntPtr)1; // touchpad'in kendi fare olayını yut
+                    }
                 }
-                Passed++;
+            }
+            catch
+            {
+                // Hook callback'inden dışarıya istisna sızmasın
             }
         }
         return CallNextHookEx(_hook, nCode, wParam, lParam);

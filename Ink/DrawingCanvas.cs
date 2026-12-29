@@ -26,7 +26,6 @@ public sealed class DrawingCanvas : IDisposable
     readonly Graphics _cg;                // _committed üzerinde kalıcı Graphics
     readonly List<Stroke> _strokes = new();
     readonly Stack<Stroke> _redo = new(); // geri alınmış, ileri alınabilecek çizgiler
-    readonly SolidBrush _clearBrush = new(Color.FromArgb(0, 0, 0, 0));
 
     Stroke? _current;                     // şu an çizilen çizgi
     PointF? _hover;                       // hassas moddaki imleç noktası (null: gizli)
@@ -575,7 +574,6 @@ public sealed class DrawingCanvas : IDisposable
     public void Dispose()
     {
         _currentPen?.Dispose();
-        _clearBrush.Dispose();
         _cg.Dispose();
         _committed.Dispose();
     }

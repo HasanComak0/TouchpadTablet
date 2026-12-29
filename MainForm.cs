@@ -27,6 +27,8 @@ public sealed class MainForm : Form
     readonly TopBar _bar;
     readonly SettingsPanel _panel;
     readonly NotifyIcon _tray;
+    readonly Icon _appIcon;
+    readonly Icon _trayIcon;
 
     HotkeyManager? _hotkeys;
     KeyCapture? _capture;
@@ -84,7 +86,6 @@ public sealed class MainForm : Form
         _controller.EnabledChanged += on =>
         {
             _blocker.Enabled = on;
-            _blocker.ResetCounters();
             UpdateBorder();
             RefreshUi();
         };
@@ -103,6 +104,12 @@ public sealed class MainForm : Form
         _panel.ExitClicked += Close;
         _panel.HideBarClicked += ToggleBarVisible;
         _panel.ChooseFolderClicked += ChooseScreenshotFolder;
+        _panel.ValueEditingChanged += editing =>
+        {
+            // Değer yazılırken 1, 2, 3 gibi tuşlar kısayol olarak yutulmasın
+            if (editing) SuspendHotkeys();
+            else ResumeHotkeys();
+        };
         _panel.ResetFolderClicked += () =>
         {
             _settings.ScreenshotFolder = "";
@@ -110,6 +117,11 @@ public sealed class MainForm : Form
             _panel.RefreshFolder();
         };
         _panel.AreaLimitChanged += OnAreaLimitChanged;
+
+        // ---- Uygulama ve sistem tepsisi simgesi ----
+        _appIcon = LoadAppIcon(SystemInformation.IconSize);
+        _trayIcon = LoadAppIcon(SystemInformation.SmallIconSize);
+        Icon = _appIcon;
 
         // ---- Sistem tepsisi ----
         var menu = new ContextMenuStrip();
@@ -119,7 +131,7 @@ public sealed class MainForm : Form
         menu.Items.Add("Çıkış", null, (_, _) => Close());
         _tray = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = _trayIcon,
             Text = "Touchpad Tablet",
             ContextMenuStrip = menu,
             Visible = true
@@ -162,9 +174,15 @@ public sealed class MainForm : Form
         _hotkeys.Triggered += OnAction;
         _hotkeys.Apply();
         if (_hotkeys.Failures.Count > 0)
-            MessageBox.Show("Bazı kısayollar kaydedilemedi (başka bir program kullanıyor olabilir). Ayarlardan değiştirebilirsin.");
+        {
+            var names = string.Join(", ", _hotkeys.Failures.Select(a => $"{ShortcutCatalog.Get(a).Label} ({_settings.Get(a)})"));
+            MessageBox.Show("Bazı kısayollar kaydedilemedi (başka bir program kullanıyor olabilir):\n" + names +
+                "\n\nAyarlardan değiştirebilirsin.", "Touchpad Tablet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
 
-        _blocker.Install();
+        if (!_blocker.Install())
+            MessageBox.Show("Fare engelleyici (hook) kurulamadı; dokunmatik yüzey hareketleri normal fareyi de oynatabilir.",
+                "Touchpad Tablet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     protected override void OnShown(EventArgs e)
@@ -178,12 +196,14 @@ public sealed class MainForm : Form
     {
         CancelCapture();
         SaveSettings();
-        _controller.SetEnabled(false);
-        _controller.SetDrawMode(false);
+        _controller.Dispose();
+        _reader.Dispose();
         _hotkeys?.Dispose();
         _blocker.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
+        _trayIcon.Dispose();
+        _appIcon.Dispose();
         _border.Close();
         _overlay.Close();
         _canvas.Dispose();
@@ -388,10 +408,13 @@ public sealed class MainForm : Form
         CancelCapture();
         _settings.ResetToDefaults();
         _settings.ApplyTo(_canvas, _controller);
+        _controller.SetArea(DrawingArea.Default);
         _settings.Save();
+        AreaStore.Save(_controller.Area);
         _hotkeys?.Apply();
         _panel.RefreshShortcuts();
         _panel.SyncValues();
+        UpdateBorder();
         RefreshUi();
         ShowHotkeyFailures();
     }
@@ -463,6 +486,12 @@ public sealed class MainForm : Form
             return;
         }
 
+        if (!sc.HasModifier && KeysMatch(sc.Key, (Keys)_settings.PenKeyCode))
+        {
+            _panel.FlashError(action, $"{sc} zaten \"Çizme tuşu\" olarak kullanılıyor.");
+            return;
+        }
+
         _settings.Set(action, sc);
         _settings.Save();
         _hotkeys?.Apply();
@@ -511,7 +540,7 @@ public sealed class MainForm : Form
         foreach (var info in ShortcutCatalog.All)
         {
             var sc = _settings.Get(info.Action);
-            if (!sc.HasModifier && sc.Key == key)
+            if (!sc.HasModifier && KeysMatch(sc.Key, key))
             {
                 _panel.SetPenKeyCapturing(false);
                 _panel.ShowMessage($"{KeyNames.Friendly(key)} zaten \"{info.Label}\" için kullanılıyor.", true);
@@ -702,6 +731,34 @@ public sealed class MainForm : Form
         {
             _border.Hide();
         }
+    }
+
+    static bool KeysMatch(Keys a, Keys b)
+    {
+        if (a == b) return true;
+        static Keys Normalize(Keys k) => k switch
+        {
+            Keys.LShiftKey or Keys.RShiftKey => Keys.ShiftKey,
+            Keys.LControlKey or Keys.RControlKey => Keys.ControlKey,
+            Keys.LMenu or Keys.RMenu => Keys.Menu,
+            _ => k
+        };
+        return Normalize(a) == Normalize(b);
+    }
+
+    static Icon LoadAppIcon(Size targetSize)
+    {
+        try
+        {
+            using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("TouchpadTablet.logo.ico");
+            if (stream is not null)
+                return new Icon(stream, targetSize);
+        }
+        catch
+        {
+            // Gömülü simge yüklenemezse varsayılan sistem simgesine dön
+        }
+        return (Icon)SystemIcons.Application.Clone();
     }
 
     string BuildLimitHint()

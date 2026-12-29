@@ -11,6 +11,7 @@ namespace TouchpadTablet.UI;
 internal sealed class KeyCaptureForm : Form
 {
     readonly bool _single;
+    readonly Font _titleFont = new("Segoe UI", 12f, FontStyle.Bold);
     bool _done;
 
     public event Action<Shortcut>? ShortcutCaptured;
@@ -38,7 +39,7 @@ internal sealed class KeyCaptureForm : Form
             AutoSize = false,
             Bounds = new Rectangle(20, 22, 420, 40),
             TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+            Font = _titleFont,
             ForeColor = Theme.Text,
             BackColor = Color.Transparent,
             Text = single
@@ -117,5 +118,11 @@ internal sealed class KeyCaptureForm : Form
         _done = true;
         Close();
         raise();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _titleFont.Dispose();
+        base.Dispose(disposing);
     }
 }

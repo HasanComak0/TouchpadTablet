@@ -10,8 +10,9 @@
 
     <AssemblyName>TouchpadTablet</AssemblyName>
     <Product>Touchpad Tablet</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationIcon>logo.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- Paylaşım için: dotnet publish -c Release  (tek bir .exe üretir, .NET kurulumu gerekmez) -->
@@ -23,5 +24,8 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="logo.ico" />
+  </ItemGroup>
 
 </Project>
