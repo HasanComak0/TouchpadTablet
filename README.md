@@ -57,5 +57,3 @@ UI/                        bar, ayar paneli, özel kontroller, çizim katmanı, 
 **Küçük boyutlu sürüm (.NET 8 Desktop Runtime kurulu olmalı)**
 `dotnet publish -c Release -r win-x64 --self-contained false -o publish-small`
 
-**Kurulum sihirbazı** (isteğe bağlı): [Inno Setup](https://jrsoftware.org/isinfo.php) kurup `installer\TouchpadTablet.iss` dosyasını açıp derle.
-
