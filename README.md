@@ -22,7 +22,9 @@ dotnet run
 ## Kullanım
 - Ekranın üstünde bir **bar** görünür. `Ctrl+Alt+D` ile **çizim modunu** aç/kapat.
 
+
 <img width="1502" height="50" alt="Bar" src="https://github.com/user-attachments/assets/136c85de-60bf-4fa2-b7d0-6171ce115410" />
+
 
 - `Ctrl+Alt+A` ile yazı yazacağın alanı seç.
 - Çizim modundayken tek tuşlar çalışır: `1 2 3` renk, `E` silgi, `L` düz çizgi, `M` marker (yarı saydam fosforlu kalem), `P` ekranı PNG kaydet (klasörü Ayarlar'dan seçilir, varsayılan Resimler/TouchpadTablet), `Z` geri al, `Y` ileri al,
@@ -42,10 +44,12 @@ dotnet run
   
 Ayarlar `%AppData%\TouchpadTablet\settings.json` dosyasında saklanır.
 
+
 <img width="1497" height="592" alt="Ayarlar" src="https://github.com/user-attachments/assets/1b8fd421-ea44-46b3-9ad0-bb9d6a94457f" />
 
 
 
+## Kullanım Videosu
 https://github.com/user-attachments/assets/43c31663-ca31-41d1-9134-158aa1500c1b
 
 
