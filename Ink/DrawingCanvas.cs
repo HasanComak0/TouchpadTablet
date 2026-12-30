@@ -70,8 +70,11 @@ public sealed class DrawingCanvas : IDisposable
     /// <summary>Marker genişliği (kalem kalınlığına bağlı).</summary>
     public int MarkerWidth => Thickness * 3 + 8;
 
-    /// <summary>Marker'ın sabit opaklığı (0-255, yaklaşık %40).</summary>
-    const int MarkerAlpha = 100;
+    /// <summary>Marker'ın sabit fosforlu sarı rengi.</summary>
+    static readonly Color MarkerColor = Color.FromArgb(255, 255, 0);
+
+    /// <summary>Marker'ın sabit opaklığı (0-255, yaklaşık %45).</summary>
+    const int MarkerAlpha = 115;
 
     /// <summary>Açıksa çizimin arkasına opak beyaz zemin konur.</summary>
     public bool Whiteboard { get; private set; }
@@ -97,6 +100,7 @@ public sealed class DrawingCanvas : IDisposable
     {
         ColorIndex = Math.Clamp(index, 0, Palette.Length - 1);
         EraserMode = false;
+        MarkerMode = false;
         RefreshHover();
         ToolChanged?.Invoke();
     }
@@ -157,7 +161,9 @@ public sealed class DrawingCanvas : IDisposable
         bool marker = MarkerMode && !EraserMode;
         float width = EraserMode ? EraserWidth : marker ? MarkerWidth : Thickness;
 
-        _current = new Stroke { Kind = kind, Color = CurrentColor.Color, Width = width, Marker = marker };
+        Color color = marker ? MarkerColor : CurrentColor.Color;
+
+        _current = new Stroke { Kind = kind, Color = color, Width = width, Marker = marker };
         _current.Points.Add(p);
 
         _currentPen?.Dispose();
@@ -528,7 +534,7 @@ public sealed class DrawingCanvas : IDisposable
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
         float d = MarkerMode ? MarkerWidth : Math.Max(Thickness, 5); // çok ince kalemde de görünsün
-        using var fill = new SolidBrush(MarkerMode ? Color.FromArgb(MarkerAlpha, CurrentColor.Color) : CurrentColor.Color);
+        using var fill = new SolidBrush(MarkerMode ? Color.FromArgb(MarkerAlpha, MarkerColor) : CurrentColor.Color);
         using var halo = new Pen(Color.FromArgb(170, 255, 255, 255), 1.5f);
         g.FillEllipse(fill, p.X - d / 2, p.Y - d / 2, d, d);
         g.DrawEllipse(halo, p.X - d / 2 - 0.75f, p.Y - d / 2 - 0.75f, d + 1.5f, d + 1.5f);

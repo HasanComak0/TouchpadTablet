@@ -119,7 +119,7 @@ internal sealed class TopBar : UserControl
         ShortcutAction[] colorActions = { ShortcutAction.ColorBlack, ShortcutAction.ColorBlue, ShortcutAction.ColorRed };
         for (int i = 0; i < _swatches.Length; i++)
         {
-            _swatches[i].Selected = i == _canvas.ColorIndex && !_canvas.EraserMode;
+            _swatches[i].Selected = i == _canvas.ColorIndex && !_canvas.EraserMode && !_canvas.MarkerMode;
             string key = Hint(colorActions[i]);
             _swatches[i].Number = key.Length <= 2 ? key : "";
         }
